@@ -3,6 +3,8 @@
 import React, { useEffect, useState } from "react";
 import { Moon, Sun } from "lucide-react";
 import { SalaryCanvas } from "./SalaryCanvas";
+import { IncrementSimulator } from "./IncrementSimulator";
+import { CareerProjector } from "./CareerProjector";
 import type { SalaryInput } from "@/lib/tax-engine";
 import {
   STATUTORY_RATES,
@@ -11,7 +13,10 @@ import {
   type TaxRegimeId,
 } from "@/lib/tax-regimes";
 
+type ActiveTab = "canvas" | "increment" | "career";
+
 export function TaxCalculatorApp() {
+  const [activeTab, setActiveTab] = useState<ActiveTab>("canvas");
   const [period, setPeriod] = useState<"monthly" | "annual">("monthly");
   const [dark, setDark] = useState(false);
 
@@ -71,6 +76,33 @@ export function TaxCalculatorApp() {
             </div>
           </div>
 
+          {/* Center Navigation Tabs */}
+          <nav
+            aria-label="Calculator Workspaces"
+            className="order-3 md:order-2 flex w-full md:w-auto items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5"
+          >
+            {(
+              [
+                { id: "canvas", label: "Salary Canvas" },
+                { id: "increment", label: "Raise & Job Change" },
+                { id: "career", label: "Career Projector" },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`flex-1 md:flex-none rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                  activeTab === tab.id
+                    ? "bg-[var(--bg-surface)] text-[var(--fg-primary)] shadow-xs"
+                    : "text-[var(--fg-secondary)] hover:text-[var(--fg-primary)]"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </nav>
+
           {/* Right Global Controls */}
           <div className="order-2 md:order-3 flex items-center gap-2">
             {/* Period Toggle */}
@@ -120,7 +152,11 @@ export function TaxCalculatorApp() {
               type="button"
               onClick={() => setDark((d) => !d)}
               aria-label="Toggle dark mode"
-              title={dark ? "Switch to light paper theme" : "Switch to dark obsidian theme"}
+              title={
+                dark
+                  ? "Switch to light paper theme"
+                  : "Switch to dark obsidian theme"
+              }
               className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--fg-primary)] hover:border-[var(--fg-primary)] transition-colors cursor-pointer"
             >
               {dark ? (
@@ -135,12 +171,20 @@ export function TaxCalculatorApp() {
 
       {/* Main Workspace Container */}
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:py-8">
-        <SalaryCanvas
-          salaryState={salaryState}
-          onChangeSalary={setSalaryState}
-          period={period}
-          onSwitchRegime={handleRegimeChange}
-        />
+        {activeTab === "canvas" && (
+          <SalaryCanvas
+            salaryState={salaryState}
+            onChangeSalary={setSalaryState}
+            period={period}
+            onSwitchRegime={handleRegimeChange}
+          />
+        )}
+        {activeTab === "increment" && (
+          <IncrementSimulator salaryState={salaryState} period={period} />
+        )}
+        {activeTab === "career" && (
+          <CareerProjector salaryState={salaryState} />
+        )}
       </main>
 
       {/* Minimal Editorial Footer */}
