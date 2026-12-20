@@ -5,6 +5,8 @@ import {
   simulateIncrement,
   solveGrossFromNet,
 } from "../tax-engine";
+import { projectInflationReality } from "../inflation-engine";
+import { parseExtractionJson } from "../paysheet-analyzer";
 
 describe("Sri Lanka APIT Engine — FY 2025/26 & 2026/27 (IRD Table 01)", () => {
   const calc = (basicSalary: number, includeEpfEtf = true) =>
@@ -163,5 +165,44 @@ describe("Increment / Job Change Simulator & Career Projection", () => {
     expect(projection[2].isJobSwitch).toBe(true);
     expect(projection[4].grossMonthly).toBeGreaterThan(projection[0].grossMonthly);
     expect(projection[4].cumulativeRetirementCorpus).toBeGreaterThan(0);
+  });
+});
+
+describe("Sri Lanka Inflation Reality & Financial Wisdom Engine", () => {
+  it("calculates break-even gross raise higher than headline inflation due to APIT + EPF drag", () => {
+    const report = projectInflationReality({
+      salaryState: {
+        basicSalary: 400_000,
+        fixedAllowances: 0,
+        variableAllowances: 0,
+        exemptReimbursements: 0,
+        otherDeductions: 0,
+        includeEpfEtf: true,
+        regimeId: "fy_2025_2026",
+      },
+      monthlyExpenses: 250_000,
+      inflationRatePercent: 9.4,
+      plannedIncrementPercent: 5,
+      jobSwitchBumpPercent: 30,
+      years: 7,
+    });
+
+    // At 36% marginal APIT + 8% EPF, keeping pace with 9.4% inflation requires > 12% gross raise
+    expect(report.breakEvenGrossRaisePercent).toBeGreaterThan(9.4);
+    expect(report.stagnantDeficitYear).not.toBeNull();
+    expect(report.stagnantRealPowerLostPercent).toBeGreaterThan(30);
+    expect(report.points).toHaveLength(7);
+  });
+});
+
+describe("AI Paysheet JSON Extractor", () => {
+  it("parses markdown-fenced JSON with formatted LKR strings safely", () => {
+    const raw =
+      '```json\n{"basicSalary":"250,000","fixedAllowances":30000,"variableAllowances":20000,"exemptReimbursements":0,"otherDeductions":2500,"payslipReportedApit":18500,"payslipReportedEpf":22400,"payslipReportedNet":256600,"lineItems":[{"label":"Basic","amount":"250,000","category":"basic"}]}\n```';
+    const parsed = parseExtractionJson(raw);
+    expect(parsed.basicSalary).toBe(250_000);
+    expect(parsed.fixedAllowances).toBe(30_000);
+    expect(parsed.payslipReportedApit).toBe(18_500);
+    expect(parsed.lineItems).toHaveLength(1);
   });
 });
