@@ -5,6 +5,7 @@ import { Moon, Sun } from "lucide-react";
 import { SalaryCanvas } from "./SalaryCanvas";
 import { IncrementSimulator } from "./IncrementSimulator";
 import { CareerProjector } from "./CareerProjector";
+import { PaysheetScanner } from "./PaysheetScanner";
 import type { SalaryInput } from "@/lib/tax-engine";
 import {
   STATUTORY_RATES,
@@ -13,7 +14,7 @@ import {
   type TaxRegimeId,
 } from "@/lib/tax-regimes";
 
-type ActiveTab = "canvas" | "increment" | "career";
+type ActiveTab = "canvas" | "paysheet" | "increment" | "career";
 
 export function TaxCalculatorApp() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("canvas");
@@ -84,6 +85,7 @@ export function TaxCalculatorApp() {
             {(
               [
                 { id: "canvas", label: "Salary Canvas" },
+                { id: "paysheet", label: "Paysheet AI" },
                 { id: "increment", label: "Raise & Job Change" },
                 { id: "career", label: "Career Projector" },
               ] as const
@@ -177,6 +179,15 @@ export function TaxCalculatorApp() {
             onChangeSalary={setSalaryState}
             period={period}
             onSwitchRegime={handleRegimeChange}
+          />
+        )}
+        {activeTab === "paysheet" && (
+          <PaysheetScanner
+            salaryState={salaryState}
+            onApplyToCalculator={(next) => {
+              setSalaryState(next);
+              setActiveTab("canvas");
+            }}
           />
         )}
         {activeTab === "increment" && (
