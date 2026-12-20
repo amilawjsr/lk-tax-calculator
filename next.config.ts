@@ -1,9 +1,18 @@
 import type { NextConfig } from "next";
 
+const isGithubPages = process.env.DEPLOY_TARGET === "github-pages";
+
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
+  output: "export",
+  images: {
+    unoptimized: true,
+  },
+  ...(isGithubPages
+    ? {
+        basePath: "/lk-tax-calculator",
+        assetPrefix: "/lk-tax-calculator/",
+      }
+    : {}),
   turbopack: {
     rules: {
       "*.css": {
