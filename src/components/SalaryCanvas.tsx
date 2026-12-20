@@ -6,7 +6,7 @@ import { CurrencyInput } from "./CurrencyInput";
 import { MoneyFlowCanvas } from "./MoneyFlowCanvas";
 import { TaxCurveChart } from "./TaxCurveChart";
 import { TaxSlabVisualizer } from "./TaxSlabVisualizer";
-import { formatLKR, formatPercent } from "@/lib/formatters";
+import { formatLKR, formatNumber, formatPercent } from "@/lib/formatters";
 import {
   calculateSalary,
   solveGrossFromNet,
@@ -92,9 +92,10 @@ export function SalaryCanvas({
   };
 
   const handleEpfSplitRatioChange = (newPercent: number) => {
-    setEpfSplitRatio(newPercent);
+    const clamped = Math.min(100, Math.max(0, Number.isFinite(newPercent) ? newPercent : 0));
+    setEpfSplitRatio(Math.round(clamped * 10) / 10);
     if (direction === "gross_to_net" && inputMode === "quick") {
-      const ratio = newPercent / 100;
+      const ratio = clamped / 100;
       onChangeSalary({
         ...salaryState,
         basicSalary: Math.round(currentQuickGross * ratio),
@@ -102,6 +103,24 @@ export function SalaryCanvas({
         variableAllowances: Math.round(currentQuickGross * (1 - ratio)),
       });
     }
+  };
+
+  const handleCustomBasicLkrChange = (rawStr: string) => {
+    const digits = rawStr.replace(/[^0-9]/g, "");
+    const parsed = digits === "" ? 0 : parseInt(digits, 10);
+    if (Number.isNaN(parsed)) return;
+    const clampedBasic = Math.min(currentQuickGross, Math.max(0, parsed));
+    const nextRatio =
+      currentQuickGross > 0
+        ? Math.round((clampedBasic / currentQuickGross) * 1000) / 10
+        : 0;
+    setEpfSplitRatio(nextRatio);
+    onChangeSalary({
+      ...salaryState,
+      basicSalary: clampedBasic,
+      fixedAllowances: 0,
+      variableAllowances: Math.max(0, currentQuickGross - clampedBasic),
+    });
   };
 
   const applyReverseToForward = () => {
@@ -194,20 +213,33 @@ export function SalaryCanvas({
                   />
 
                   {salaryState.includeEpfEtf && (
-                    <div className="space-y-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 p-3">
-                      <div className="flex items-center justify-between text-xs">
+                    <div className="space-y-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 p-3">
+                      <div className="flex items-center justify-between gap-2 text-xs">
                         <span className="font-medium">
                           Basic + Fixed (EPF-Eligible)
                         </span>
-                        <span className="font-mono font-semibold tabular-nums">
-                          {epfSplitRatio}%
-                        </span>
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="number"
+                            min={0}
+                            max={100}
+                            step={1}
+                            value={epfSplitRatio}
+                            onChange={(e) =>
+                              handleEpfSplitRatioChange(Number(e.target.value))
+                            }
+                            aria-label="Custom EPF eligible percentage"
+                            className="w-14 rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-right font-mono text-xs font-semibold tabular-nums outline-none focus:border-[var(--fg-primary)]"
+                          />
+                          <span className="font-mono text-xs text-[var(--fg-muted)]">%</span>
+                        </div>
                       </div>
+
                       <input
                         type="range"
-                        min={50}
+                        min={0}
                         max={100}
-                        step={5}
+                        step={1}
                         value={epfSplitRatio}
                         onChange={(e) =>
                           handleEpfSplitRatioChange(Number(e.target.value))
@@ -215,14 +247,41 @@ export function SalaryCanvas({
                         aria-label="EPF eligible salary percentage"
                         className="mono-slider"
                       />
-                      <div className="flex justify-between font-mono text-[11px] text-[var(--fg-muted)] tabular-nums">
-                        <span>
-                          EPF Base: {formatLKR(breakdown.epfEligibleBaseMonthly)}
-                        </span>
-                        <span>
-                          Non-EPF:{" "}
-                          {formatLKR(salaryState.variableAllowances)}
-                        </span>
+
+                      <div className="grid grid-cols-2 gap-2 pt-0.5">
+                        <div>
+                          <label className="block text-[10px] font-mono uppercase tracking-wider text-[var(--fg-muted)] mb-1">
+                            Custom Basic (LKR)
+                          </label>
+                          <div className="relative flex items-center">
+                            <span className="pointer-events-none absolute left-2 font-mono text-[10px] text-[var(--fg-muted)]">
+                              Rs
+                            </span>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              value={
+                                breakdown.epfEligibleBaseMonthly === 0
+                                  ? ""
+                                  : formatNumber(breakdown.epfEligibleBaseMonthly)
+                              }
+                              placeholder="0"
+                              onChange={(e) =>
+                                handleCustomBasicLkrChange(e.target.value)
+                              }
+                              aria-label="Custom Basic EPF-eligible LKR amount"
+                              className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] py-1 pl-7 pr-2 text-right font-mono text-xs font-medium tabular-nums outline-none focus:border-[var(--fg-primary)]"
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <span className="block text-[10px] font-mono uppercase tracking-wider text-[var(--fg-muted)] mb-1">
+                            Non-EPF Balance
+                          </span>
+                          <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-subtle)] py-1 px-2 text-right font-mono text-xs text-[var(--fg-secondary)] tabular-nums">
+                            {formatLKR(salaryState.variableAllowances)}
+                          </div>
+                        </div>
                       </div>
                     </div>
                   )}
@@ -298,19 +357,31 @@ export function SalaryCanvas({
 
               {salaryState.includeEpfEtf && (
                 <div className="space-y-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 p-3">
-                  <div className="flex items-center justify-between text-xs">
+                  <div className="flex items-center justify-between gap-2 text-xs">
                     <span className="font-medium">
                       Assumed EPF-Eligible Portion
                     </span>
-                    <span className="font-mono font-semibold tabular-nums">
-                      {epfSplitRatio}%
-                    </span>
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        step={1}
+                        value={epfSplitRatio}
+                        onChange={(e) =>
+                          handleEpfSplitRatioChange(Number(e.target.value))
+                        }
+                        aria-label="Custom assumed EPF eligible percentage"
+                        className="w-14 rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-right font-mono text-xs font-semibold tabular-nums outline-none focus:border-[var(--fg-primary)]"
+                      />
+                      <span className="font-mono text-xs text-[var(--fg-muted)]">%</span>
+                    </div>
                   </div>
                   <input
                     type="range"
-                    min={50}
+                    min={0}
                     max={100}
-                    step={5}
+                    step={1}
                     value={epfSplitRatio}
                     onChange={(e) => setEpfSplitRatio(Number(e.target.value))}
                     aria-label="Assumed EPF eligible portion"
