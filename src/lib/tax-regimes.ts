@@ -1,4 +1,8 @@
-export type TaxRegimeId = "fy_2025_2026" | "fy_2027_2028" | "foreign_service_15";
+export type TaxRegimeId =
+  | "fy_2025_2026"
+  | "fy_2027_2028"
+  | "foreign_service_15"
+  | "foreign_service_15_2027";
 
 export interface TaxSlabDefinition {
   /** Human-readable label for the band */
@@ -81,16 +85,53 @@ export const TAX_REGIMES: Record<TaxRegimeId, TaxRegime> = {
       { label: "Balance (15% Cap)", annualWidth: null, rate: 0.15 },
     ],
   },
+  // Budget 2027 did not restate the foreign-currency cap. This applies the
+  // proposed relief and bands with the existing 15% ceiling carried forward.
+  foreign_service_15_2027: {
+    id: "foreign_service_15_2027",
+    shortName: "Foreign 15% · 2027",
+    name: "Foreign Service Export (15% Cap, Budget 2027 bands)",
+    effectiveFrom: "April 1, 2027",
+    authority: "Budget 2027 Proposals, with the existing 15% cap assumed to continue",
+    description:
+      "Budget 2027 relief and bands applied to foreign-currency service income, assuming the 15% ceiling stays.",
+    annualRelief: 1_950_000,
+    monthlyRelief: 162_500,
+    defaultIncludeEpfEtf: false,
+    slabs: [
+      { label: "Tax-Free Relief", annualWidth: 1_950_000, rate: 0 },
+      { label: "First LKR 850k", annualWidth: 850_000, rate: 0.06 },
+      { label: "Next LKR 600k", annualWidth: 600_000, rate: 0.12 },
+      { label: "Balance (15% Cap)", annualWidth: null, rate: 0.15 },
+    ],
+  },
 };
-
-export const TAX_REGIME_LIST: TaxRegime[] = [
-  TAX_REGIMES.fy_2025_2026,
-  TAX_REGIMES.fy_2027_2028,
-  TAX_REGIMES.foreign_service_15,
-];
 
 export const STATUTORY_RATES = {
   employeeEpf: 0.08,
   employerEpf: 0.12,
   employerEtf: 0.03,
+} as const;
+
+/** Rates outside the salary bands. See README for sources. */
+export const OTHER_RATES = {
+  /** Ceiling on foreign-currency service income remitted through a Sri Lankan bank */
+  foreignServiceCap: 0.15,
+  /** Final tax on dividends from resident companies */
+  dividend: 0.15,
+  /** Capital gains for individuals, from 3 June 2026 (Act No. 11 of 2026). It was 10% before. */
+  capitalGains: 0.15,
+  /** A gain at or below this on an asset is left out of tax */
+  capitalGainsExemptGain: 50_000,
+  /** Advance tax banks hold back on interest. It is a credit, not a final tax. */
+  interestAit: 0.1,
+  rentWht: 0.1,
+  serviceFeeWht: 0.05,
+  /** Monthly rent or fee above which the payer withholds tax */
+  whtMonthlyThreshold: 100_000,
+  rentRelief: 0.25,
+  solarReliefMax: 600_000,
+  donationMax: 75_000,
+  /** Interest a salary-only employee can earn without having to file */
+  noReturnInterestLimit: 5_000,
 } as const;

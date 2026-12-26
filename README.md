@@ -1,43 +1,56 @@
-# LK Tax Calculator
+# LK Tax
 
-A minimalist, monochrome visual salary & personal income tax (APIT) calculator for Sri Lanka — built for clarity, instant scenario modeling, and career planning.
+See where a Sri Lankan salary goes, rupee by rupee: income tax (APIT), EPF, ETF, what a raise is really worth, what Budget 2027 would change, and what to do about it. Everything runs in the browser.
 
-## Tax Policies Supported
+## How the page works
 
-### 1. FY 2025/26 – 2026/27 (Active · IRD Table 01)
-Governed by the **Inland Revenue (Amendment) Act No. 02 of 2025** (effective April 1, 2025):
-- **Personal Relief:** LKR 1,800,000 / year (**LKR 150,000 / month**)
-- **Progressive Slabs (on taxable income above relief):**
-  - First LKR 1,000,000/yr (LKR 83,333.33/mo): **6%**
-  - Next LKR 500,000/yr (LKR 41,666.67/mo): **18%**
-  - Next LKR 500,000/yr (LKR 41,666.67/mo): **24%**
-  - Next LKR 500,000/yr (LKR 41,666.67/mo): **30%**
-  - Balance (> LKR 4,300,000/yr or > LKR 358,333.33/mo): **36%**
+One salary slider drives everything. The first five stages share a single canvas where each dot is a fixed number of rupees, and the same dots rearrange as you scroll.
 
-### 2. FY 2027/28 (Budget 2027 Proposal)
-Presented November 12, 2026 (effective April 1, 2027):
-- **Personal Relief:** LKR 1,950,000 / year (**LKR 162,500 / month**)
-- **Progressive Slabs (with new 12% intermediate band):**
-  - First LKR 850,000/yr: **6%** · Next LKR 600,000: **12%** · Next LKR 600,000: **18%** · Next LKR 600,000: **24%** · Next LKR 600,000: **30%** · Balance: **36%**
-  - Saves up to **LKR 15,750/month** compared to FY 2025/26.
+| Stage | Question it answers |
+| --- | --- |
+| Your pay | What do I keep? |
+| Where it goes | How much is tax, and how much is my own EPF? |
+| The bands | Why is my top rate not my real rate? Ring area is band width, and the share of red dots in a ring is its rate |
+| In days | How long do I work for tax each year? |
+| Employer cost | What do I cost the company? |
+| The next rupee | What is a raise worth? What must I ask for to take home X? Job or contract? |
+| What is coming | Budget 2027, ten years of raises against inflation, EPF growth |
+| The whole year | Bonus, interest, rent, freelance, foreign clients, dividends, gains, solar and charity, and what is left to pay |
+| What to do | Actions ranked by yearly value, each one a before and after run of the engine |
+| Questions | Direct answers, tax dates and sources |
 
-### 3. Foreign Service Export (15% Cap)
-For foreign-currency service exports utilized outside Sri Lanka and remitted through a Sri Lankan licensed commercial bank:
-- **Personal Relief:** LKR 1,800,000 / year
-- First LKR 1,000,000 @ **6%**, Balance capped at **15%**.
+## Rules used
 
-### 4. Statutory EPF & ETF
-- **Employee EPF:** 8% of EPF-eligible earnings (Basic Salary + Fixed/Living Allowances)
-- **Employer EPF:** 12% of EPF-eligible earnings (employer cost, adds to CTC)
-- **Employer ETF:** 3% of EPF-eligible earnings (employer cost, adds to CTC)
-- Non-EPF taxable allowances (OT, incentives, bonuses) are included in APIT but excluded from EPF/ETF.
+| Item | Rule |
+| --- | --- |
+| Personal relief, 2025/26 and 2026/27 | LKR 1,800,000 |
+| Bands | 1,000,000 at 6%, then 500,000 each at 18%, 24% and 30%, balance 36% |
+| Budget 2027 **proposal**, from 1 April 2027 | Relief 1,950,000. 850,000 at 6%, then 600,000 each at 12%, 18%, 24% and 30%, balance 36% |
+| Foreign-currency service income | Same relief and bands, never above 15% |
+| EPF and ETF | 8% employee, 12% + 3% employer, on basic and fixed allowances |
+| Interest | Normal bands, with the bank's 10% as a credit |
+| Rent | 25% relief, then normal bands. 10% withheld above LKR 100,000 a month |
+| Local service fees | Normal bands. 5% withheld above LKR 100,000 a month |
+| Dividends | 15% final |
+| Capital gains | 15% from 3 June 2026 (Act No. 11 of 2026), 10% before |
+| Solar relief | Up to LKR 600,000 a year |
+| Approved charities | The lower of LKR 75,000 and one third of taxable income |
 
-## Features
-- **Salary Canvas:** Quick Gross or Detailed Component composer (Basic, Fixed Allowances, Variable/Non-EPF Allowances, Tax-Exempt Reimbursements, Other Deductions).
-- **Reverse Net → Gross Solver:** Enter your desired bank take-home to compute the exact Gross Salary to negotiate.
-- **Visualizations:** Proportional Money Flow Canvas, Progressive Tax Slab Waterfall, and Interactive Effective vs. Marginal Tax Curve.
-- **Raise & Job Change Simulator:** Compare current vs. new offer by `% raise`, `new gross`, or `+net goal`, with exact marginal tax bite & raise keep-rate.
-- **Career Growth Projector:** 3–10 year salary, tax drag, planned job switch, and compounded EPF/ETF retirement corpus projector.
+### Assumptions to know about
+
+- **Mixed local and foreign income:** local income uses the relief and low bands first, and foreign income stacks on top. Published guidance describes more than one order.
+- **Foreign income under Budget 2027:** assumes the 15% ceiling continues.
+- **Withholding thresholds** compare the monthly average, not each payment.
+- **Capital gains:** a gain of LKR 50,000 or less is left out. Other exemptions, such as listed shares or a main home, are not modelled.
+- **Not modelled:** VAT and SSCL, stamp duty, non-resident tables, business losses, and valuing benefits in kind.
+
+## Code
+
+- `src/lib/tax-regimes.ts` holds every rate. Change the law here.
+- `src/lib/tax-engine.ts` is the monthly salary engine.
+- `src/lib/profile.ts` covers the full year, planning and projections.
+- `src/lib/moves.ts` ranks the actions.
+- `src/components/stage/` is the dot canvas and its five scenes.
 
 ## Development
 

@@ -1,5 +1,5 @@
-import { TaxCalculatorApp } from "@/components/TaxCalculatorApp";
+import { App } from "@/components/App";
 
 export default function Home() {
-  return <TaxCalculatorApp />;
+  return <App />;
 }

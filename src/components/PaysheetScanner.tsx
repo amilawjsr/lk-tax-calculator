@@ -152,52 +152,46 @@ export function PaysheetScanner({
       : null;
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+    <div className="grid grid-cols-1 gap-6 items-start">
       {/* LEFT PANEL: BYOK CONFIG + DRAG & DROP UPLOAD */}
-      <aside className="lg:col-span-5 space-y-4">
+      <aside className="space-y-4">
         {/* Zero-Storage Privacy Guarantee Card */}
-        <div className="rounded-xl border border-[var(--fg-primary)] bg-[var(--bg-surface)] p-4">
+        <div className="rounded-xl border border-ink bg-ground p-4">
           <div className="flex items-start gap-3">
             <ShieldCheck
-              className="h-4 w-4 shrink-0 mt-0.5 text-[var(--fg-primary)]"
+              className="h-4 w-4 shrink-0 mt-0.5 text-ink"
               strokeWidth={1.75}
             />
-            <div className="space-y-1 text-xs">
-              <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--fg-primary)]">
-                Zero-Storage · Session-Only Privacy
+            <div className="space-y-1 text-[0.95rem]">
+              <p className="text-[0.95rem] font-semibold text-ink">
+                Nothing is saved
               </p>
-              <p className="text-[var(--fg-secondary)] leading-relaxed">
-                Your API key and payslip exist{" "}
-                <strong className="text-[var(--fg-primary)]">
-                  only in temporary browser memory
-                </strong>
-                . Nothing is ever stored in cookies, localStorage, or any
-                backend server — closing or refreshing this tab permanently
-                wipes both your key and payslip.
+              <p className="text-soft leading-relaxed">
+                Your key and payslip stay in this tab&apos;s memory and go only to the provider you choose. Closing or refreshing the tab wipes both.
               </p>
             </div>
           </div>
         </div>
 
         {/* Free AI Provider & BYOK Input */}
-        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-4">
+        <div className="rounded-xl border border-line bg-ground p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <p className="text-[11px] font-mono uppercase tracking-[0.14em] text-[var(--fg-muted)]">
-                Free-Tier AI Model (BYOK)
+              <p className="text-[0.95rem] text-soft">
+                Reading is done by an AI model, using your own free key
               </p>
-              <h2 className="text-sm font-medium mt-0.5">
-                Choose provider & paste session key
+              <h2 className="text-[0.95rem] font-medium mt-0.5">
+                Choose a provider
               </h2>
             </div>
             {(apiKey || selectedFile || result) && (
               <button
                 type="button"
                 onClick={handleClearSession}
-                className="inline-flex items-center gap-1 rounded-md border border-[var(--border-strong)] px-2 py-1 font-mono text-[10px] text-[var(--fg-secondary)] hover:border-[var(--fg-primary)] hover:text-[var(--fg-primary)] transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-md border border-mute px-2 py-1 text-[0.95rem] text-soft hover:border-ink hover:text-ink transition-colors cursor-pointer"
               >
                 <Trash2 className="h-3 w-3" />
-                Wipe Session
+                Clear
               </button>
             )}
           </div>
@@ -212,10 +206,10 @@ export function PaysheetScanner({
                   setProvider(id);
                   setError(null);
                 }}
-                className={`rounded-lg border px-2 py-2 text-center font-mono text-[11px] transition-colors cursor-pointer ${
+                className={`rounded-lg border px-2 py-2 text-center text-[0.95rem] transition-colors cursor-pointer ${
                   provider === id
-                    ? "border-[var(--fg-primary)] bg-[var(--fg-primary)] text-[var(--bg-surface)] font-medium"
-                    : "border-[var(--border-subtle)] text-[var(--fg-secondary)] hover:border-[var(--fg-primary)]"
+                    ? "border-ink bg-ink text-ground font-medium"
+                    : "border-line text-soft hover:border-ink"
                 }`}
               >
                 {id === "gemini"
@@ -227,13 +221,13 @@ export function PaysheetScanner({
             ))}
           </div>
 
-          <div className="flex items-center justify-between text-[11px] text-[var(--fg-muted)]">
-            <span className="font-mono truncate">{providerInfo.model}</span>
+          <div className="flex items-center justify-between text-[0.95rem] text-soft">
+            <span className="truncate">{providerInfo.model}</span>
             <a
               href={providerInfo.freeKeyUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 font-medium text-[var(--fg-primary)] underline underline-offset-2 shrink-0"
+              className="inline-flex items-center gap-1 font-medium text-ink underline underline-offset-2 shrink-0"
             >
               {providerInfo.freeKeyLabel}
               <ExternalLink className="h-3 w-3" />
@@ -242,9 +236,9 @@ export function PaysheetScanner({
 
           {/* Ephemeral API Key Field */}
           <div className="space-y-1.5">
-            <label className="flex items-center gap-1.5 text-xs font-medium">
-              <KeyRound className="h-3.5 w-3.5 text-[var(--fg-muted)]" />
-              Session API Key (not saved)
+            <label className="flex items-center gap-1.5 text-[0.95rem] font-medium">
+              <KeyRound className="h-3.5 w-3.5 text-soft" />
+              API key, not saved
             </label>
             <div className="relative flex items-center">
               <input
@@ -254,13 +248,13 @@ export function PaysheetScanner({
                 placeholder={`Paste your free ${providerInfo.name} key...`}
                 autoComplete="off"
                 spellCheck={false}
-                className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] py-2 pl-3 pr-9 font-mono text-xs text-[var(--fg-primary)] outline-none focus:border-[var(--fg-primary)]"
+                className="w-full rounded-lg border border-mute bg-ground py-2 pl-3 pr-9 text-[0.95rem] text-ink outline-none focus:border-ink"
               />
               <button
                 type="button"
                 onClick={() => setShowKey((v) => !v)}
                 aria-label={showKey ? "Hide API key" : "Show API key"}
-                className="absolute right-2.5 text-[var(--fg-muted)] hover:text-[var(--fg-primary)] cursor-pointer"
+                className="absolute right-2.5 text-soft hover:text-ink cursor-pointer"
               >
                 {showKey ? (
                   <EyeOff className="h-3.5 w-3.5" />
@@ -269,7 +263,7 @@ export function PaysheetScanner({
                 )}
               </button>
             </div>
-            <p className="text-[11px] text-[var(--fg-muted)]">
+            <p className="text-[0.95rem] text-soft">
               {providerInfo.note}
             </p>
           </div>
@@ -296,8 +290,8 @@ export function PaysheetScanner({
             }}
             className={`rounded-xl border-2 border-dashed p-6 text-center transition-colors cursor-pointer ${
               isDragging
-                ? "border-[var(--fg-primary)] bg-[var(--bg-subtle)]"
-                : "border-[var(--border-strong)] hover:border-[var(--fg-primary)] bg-[var(--bg-subtle)]/30"
+                ? "border-ink bg-lift"
+                : "border-mute hover:border-ink bg-lift/30"
             }`}
           >
             <input
@@ -310,13 +304,13 @@ export function PaysheetScanner({
             {selectedFile ? (
               <div className="space-y-1.5">
                 <FileText
-                  className="mx-auto h-6 w-6 text-[var(--fg-primary)]"
+                  className="mx-auto h-6 w-6 text-ink"
                   strokeWidth={1.5}
                 />
-                <p className="text-xs font-medium text-[var(--fg-primary)] truncate">
+                <p className="text-[0.95rem] font-medium text-ink truncate">
                   {selectedFile.name}
                 </p>
-                <p className="font-mono text-[11px] text-[var(--fg-muted)]">
+                <p className="text-[0.95rem] text-soft">
                   {(selectedFile.size / 1024).toFixed(1)} KB · Click or drop to
                   replace
                 </p>
@@ -324,13 +318,13 @@ export function PaysheetScanner({
             ) : (
               <div className="space-y-1.5">
                 <Upload
-                  className="mx-auto h-6 w-6 text-[var(--fg-muted)]"
+                  className="mx-auto h-6 w-6 text-soft"
                   strokeWidth={1.5}
                 />
-                <p className="text-xs font-medium text-[var(--fg-primary)]">
-                  Drag & drop your Sri Lankan paysheet here
+                <p className="text-[0.95rem] font-medium text-ink">
+                  Drop your payslip here, or tap to choose
                 </p>
-                <p className="text-[11px] text-[var(--fg-muted)]">
+                <p className="text-[0.95rem] text-soft">
                   PNG, JPG, WebP {providerInfo.supportsPdf ? "or PDF" : "(switch to Gemini for PDF)"} · Max 10 MB
                 </p>
               </div>
@@ -338,7 +332,7 @@ export function PaysheetScanner({
           </div>
 
           {error && (
-            <div className="rounded-lg border border-[var(--fg-primary)] bg-[var(--bg-subtle)] p-3 text-xs text-[var(--fg-primary)] flex items-start gap-2">
+            <div className="rounded-lg border border-ink bg-lift p-3 text-[0.95rem] text-ink flex items-start gap-2">
               <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
               <span>{error}</span>
             </div>
@@ -350,17 +344,17 @@ export function PaysheetScanner({
               type="button"
               onClick={handleAnalyze}
               disabled={isAnalyzing || !selectedFile}
-              className="flex-1 inline-flex items-center justify-center gap-2 rounded-lg bg-[var(--fg-primary)] px-4 py-2.5 text-xs font-medium text-[var(--bg-surface)] disabled:opacity-40 transition-opacity cursor-pointer"
+              className="flex-1 inline-flex items-center justify-center gap-2 rounded-lg bg-ink px-4 py-2.5 text-[0.95rem] font-medium text-ground disabled:opacity-40 transition-opacity cursor-pointer"
             >
               {isAnalyzing ? (
                 <>
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Extracting Payslip...
+                  Reading...
                 </>
               ) : (
                 <>
                   <Sparkles className="h-3.5 w-3.5" />
-                  Analyze Paysheet
+                  Read payslip
                 </>
               )}
             </button>
@@ -370,45 +364,42 @@ export function PaysheetScanner({
                 setError(null);
                 setResult(SAMPLE_LK_PAYSLIP_RESULT);
               }}
-              className="rounded-lg border border-[var(--border-strong)] px-3 py-2.5 text-xs font-medium text-[var(--fg-primary)] hover:border-[var(--fg-primary)] transition-colors cursor-pointer"
+              className="rounded-lg border border-mute px-3 py-2.5 text-[0.95rem] font-medium text-ink hover:border-ink transition-colors cursor-pointer"
             >
-              Try Sample Slip
+              Try a sample
             </button>
           </div>
         </div>
       </aside>
 
       {/* RIGHT PANEL: EXTRACTED MAPPING & IRD PAYROLL AUDIT */}
-      <div className="lg:col-span-7 space-y-5">
+      <div className="space-y-5">
         {!result || !auditBreakdown ? (
-          <div className="rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] p-10 text-center space-y-3">
+          <div className="rounded-xl border border-dashed border-mute bg-ground p-10 text-center space-y-3">
             <FileText
-              className="mx-auto h-8 w-8 text-[var(--fg-muted)]"
+              className="mx-auto h-8 w-8 text-soft"
               strokeWidth={1.25}
             />
-            <h3 className="text-sm font-medium">
-              Upload a paysheet or try the sample Sri Lankan payslip
+            <h3 className="text-[0.95rem] font-medium">
+              No payslip yet
             </h3>
-            <p className="mx-auto max-w-md text-xs text-[var(--fg-muted)] leading-relaxed">
-              The AI analyzer extracts your Basic Salary, Fixed Allowances (EPF),
-              Variable Allowances (Non-EPF), Reimbursements, and Deductions —
-              then audits your employer&apos;s APIT & 8% EPF deductions against
-              official IRD Table 01 rules.
+            <p className="mx-auto max-w-md text-[0.95rem] text-soft leading-relaxed">
+              Once read, each line is sorted into basic pay, allowances and deductions, and your employer&apos;s tax and EPF are checked against the rules.
             </p>
           </div>
         ) : (
           <>
             {/* Top Audit Header & Apply CTA */}
-            <div className="rounded-xl border border-[var(--fg-primary)] bg-[var(--fg-primary)] p-5 text-[var(--bg-surface)] flex flex-wrap items-center justify-between gap-4">
+            <div className="rounded-xl border border-ink bg-ink p-5 text-ground flex flex-wrap items-center justify-between gap-4">
               <div>
-                <p className="font-mono text-[10px] uppercase tracking-[0.14em] opacity-75">
-                  {result.isDemo ? "Sample Payslip Audit" : "AI Extracted Payslip"}{" "}
+                <p className="text-[0.95rem] opacity-75">
+                  {result.isDemo ? "Sample payslip" : "Your payslip"}{" "}
                   {result.payPeriod ? `· ${result.payPeriod}` : ""}
                 </p>
                 <h3 className="text-lg font-semibold tracking-tight mt-0.5">
                   {result.employerName || "Mapped Salary Breakdown"}
                 </h3>
-                <p className="text-xs opacity-80 mt-1 font-mono tabular-nums">
+                <p className="text-[0.95rem] opacity-80 mt-1 tabular-nums">
                   Gross {formatLKR(auditBreakdown.grossMonthly)} → Net{" "}
                   {formatLKR(auditBreakdown.netMonthly)} (Eff. Tax{" "}
                   {formatPercent(auditBreakdown.effectiveTaxRate)})
@@ -417,36 +408,36 @@ export function PaysheetScanner({
               <button
                 type="button"
                 onClick={handleApply}
-                className="inline-flex items-center gap-2 rounded-lg bg-[var(--bg-surface)] px-4 py-2.5 text-xs font-semibold text-[var(--fg-primary)] hover:opacity-90 transition-opacity cursor-pointer"
+                className="inline-flex items-center gap-2 rounded-lg bg-ground px-4 py-2.5 text-[0.95rem] font-semibold text-ink hover:opacity-90 transition-opacity cursor-pointer"
               >
-                Apply to Salary Canvas
+                Use these figures
                 <ArrowRight className="h-3.5 w-3.5" />
               </button>
             </div>
 
             {/* Automated IRD APIT & EPF Audit Check */}
-            <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-4">
+            <section className="rounded-xl border border-line bg-ground p-5 space-y-4">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-[11px] font-mono uppercase tracking-[0.14em] text-[var(--fg-muted)]">
-                    Automated IRD & Statutory Audit
+                  <p className="text-[0.95rem] text-soft">
+                    Is your payslip right?
                   </p>
-                  <h3 className="text-sm font-medium mt-0.5">
-                    Payslip Reported vs. Official Statutory Formula
+                  <h3 className="text-[0.95rem] font-medium mt-0.5">
+                    What it says against what the rules say
                   </h3>
                 </div>
-                <CheckCircle2 className="h-4 w-4 text-[var(--fg-primary)]" />
+                <CheckCircle2 className="h-4 w-4 text-ink" />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 font-mono text-xs tabular-nums">
-                <div className="rounded-lg border border-[var(--border-subtle)] p-3">
-                  <span className="text-[10px] uppercase text-[var(--fg-muted)]">
-                    APIT Tax Check
+              <div className="grid grid-cols-1 gap-3 text-[0.95rem] tabular-nums">
+                <div className="rounded-lg border border-line p-3">
+                  <span className="text-[0.95rem] text-soft">
+                    Income tax
                   </span>
-                  <p className="mt-1 text-sm font-semibold">
+                  <p className="mt-1 text-[0.95rem] font-semibold">
                     {formatLKR(auditBreakdown.apitMonthly)}
                   </p>
-                  <p className="mt-1 text-[11px] text-[var(--fg-secondary)]">
+                  <p className="mt-1 text-[0.95rem] text-soft">
                     {apitVariance === null
                       ? "Not shown on slip"
                       : Math.abs(apitVariance) <= 50
@@ -455,14 +446,14 @@ export function PaysheetScanner({
                   </p>
                 </div>
 
-                <div className="rounded-lg border border-[var(--border-subtle)] p-3">
-                  <span className="text-[10px] uppercase text-[var(--fg-muted)]">
+                <div className="rounded-lg border border-line p-3">
+                  <span className="text-[0.95rem] text-soft">
                     Employee EPF (8%)
                   </span>
-                  <p className="mt-1 text-sm font-semibold">
+                  <p className="mt-1 text-[0.95rem] font-semibold">
                     {formatLKR(auditBreakdown.employeeEpfMonthly)}
                   </p>
-                  <p className="mt-1 text-[11px] text-[var(--fg-secondary)]">
+                  <p className="mt-1 text-[0.95rem] text-soft">
                     {epfVariance === null
                       ? "Not shown on slip"
                       : Math.abs(epfVariance) <= 50
@@ -471,14 +462,14 @@ export function PaysheetScanner({
                   </p>
                 </div>
 
-                <div className="rounded-lg border border-[var(--border-subtle)] p-3">
-                  <span className="text-[10px] uppercase text-[var(--fg-muted)]">
-                    Calculated Net Pay
+                <div className="rounded-lg border border-line p-3">
+                  <span className="text-[0.95rem] text-soft">
+                    Take-home
                   </span>
-                  <p className="mt-1 text-sm font-semibold">
+                  <p className="mt-1 text-[0.95rem] font-semibold">
                     {formatLKR(auditBreakdown.netMonthly)}
                   </p>
-                  <p className="mt-1 text-[11px] text-[var(--fg-secondary)]">
+                  <p className="mt-1 text-[0.95rem] text-soft">
                     {result.payslipReportedNet !== null
                       ? `Slip printed: ${formatLKR(result.payslipReportedNet)}`
                       : "Derived from components"}
@@ -488,32 +479,32 @@ export function PaysheetScanner({
             </section>
 
             {/* Mapped Component Line Items */}
-            <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-3">
-              <p className="text-[11px] font-mono uppercase tracking-[0.14em] text-[var(--fg-muted)]">
-                Mapped Payslip Line Items
+            <section className="rounded-xl border border-line bg-ground p-5 space-y-3">
+              <p className="text-[0.95rem] text-soft">
+                Line by line
               </p>
-              <div className="divide-y divide-[var(--border-subtle)]">
+              <div className="divide-y divide-line">
                 {result.lineItems.map((item, idx) => (
                   <div
                     key={`${item.label}-${idx}`}
-                    className="flex items-center justify-between gap-3 py-2.5 text-xs"
+                    className="flex items-center justify-between gap-3 py-2.5 text-[0.95rem]"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="shrink-0 rounded border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--fg-secondary)]">
+                      <span className="shrink-0 rounded border border-line bg-lift px-1.5 py-0.5 text-[0.95rem] text-soft">
                         {CATEGORY_LABELS[item.category]}
                       </span>
-                      <span className="truncate text-[var(--fg-primary)] font-medium">
+                      <span className="truncate text-ink font-medium">
                         {item.label}
                       </span>
                     </div>
-                    <span className="font-mono font-semibold tabular-nums shrink-0">
+                    <span className="font-semibold tabular-nums shrink-0">
                       {formatLKR(item.amount)}
                     </span>
                   </div>
                 ))}
               </div>
               {result.confidenceNotes && (
-                <p className="pt-2 border-t border-[var(--border-subtle)] text-[11px] text-[var(--fg-muted)]">
+                <p className="pt-2 border-t border-line text-[0.95rem] text-soft">
                   Note: {result.confidenceNotes}
                 </p>
               )}
