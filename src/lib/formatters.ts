@@ -32,3 +32,9 @@ export function formatPercent(decimal: number, decimals = 1): string {
   const safe = Number.isFinite(decimal) ? decimal : 0;
   return `${(safe * 100).toFixed(decimals)}%`;
 }
+
+/** 12.5% stays 12.5%, but 36.0% becomes 36% */
+export function formatShortPercent(decimal: number, decimals = 1): string {
+  const safe = Number.isFinite(decimal) ? decimal : 0;
+  return `${Number((safe * 100).toFixed(decimals))}%`;
+}

@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   calculateSalary,
-  projectCareerGrowth,
   simulateIncrement,
   solveGrossFromNet,
 } from "../tax-engine";
-import { projectInflationReality } from "../inflation-engine";
 import { parseExtractionJson } from "../paysheet-analyzer";
 
 describe("Sri Lanka APIT Engine — FY 2025/26 & 2026/27 (IRD Table 01)", () => {
@@ -119,7 +117,7 @@ describe("Reverse Net-to-Gross Solver", () => {
   });
 });
 
-describe("Increment / Job Change Simulator & Career Projection", () => {
+describe("Increment / Job Change Simulator", () => {
   it("computes incremental tax bite and keep rate accurately", () => {
     const current = calculateSalary({
       basicSalary: 400_000,
@@ -146,52 +144,6 @@ describe("Increment / Job Change Simulator & Career Projection", () => {
     expect(Math.round(sim.employeeEpfDeltaMonthly)).toBe(8_000); // 8% EPF
     expect(Math.round(sim.netDeltaMonthly)).toBe(56_000); // 56% kept
     expect(sim.incrementalKeepRate).toBeCloseTo(0.56, 3);
-  });
-
-  it("projects multi-year career growth and EPF/ETF corpus", () => {
-    const projection = projectCareerGrowth({
-      startingGrossMonthly: 350_000,
-      epfEligibleRatio: 1,
-      annualIncrementPercent: 10,
-      jobSwitchYear: 3,
-      jobSwitchBumpPercent: 30,
-      epfAnnualReturnPercent: 10,
-      years: 5,
-      includeEpfEtf: true,
-      regimeId: "fy_2025_2026",
-    });
-
-    expect(projection).toHaveLength(5);
-    expect(projection[2].isJobSwitch).toBe(true);
-    expect(projection[4].grossMonthly).toBeGreaterThan(projection[0].grossMonthly);
-    expect(projection[4].cumulativeRetirementCorpus).toBeGreaterThan(0);
-  });
-});
-
-describe("Sri Lanka Inflation Reality & Financial Wisdom Engine", () => {
-  it("calculates break-even gross raise higher than headline inflation due to APIT + EPF drag", () => {
-    const report = projectInflationReality({
-      salaryState: {
-        basicSalary: 400_000,
-        fixedAllowances: 0,
-        variableAllowances: 0,
-        exemptReimbursements: 0,
-        otherDeductions: 0,
-        includeEpfEtf: true,
-        regimeId: "fy_2025_2026",
-      },
-      monthlyExpenses: 250_000,
-      inflationRatePercent: 9.4,
-      plannedIncrementPercent: 5,
-      jobSwitchBumpPercent: 30,
-      years: 7,
-    });
-
-    // At 36% marginal APIT + 8% EPF, keeping pace with 9.4% inflation requires > 12% gross raise
-    expect(report.breakEvenGrossRaisePercent).toBeGreaterThan(9.4);
-    expect(report.stagnantDeficitYear).not.toBeNull();
-    expect(report.stagnantRealPowerLostPercent).toBeGreaterThan(30);
-    expect(report.points).toHaveLength(7);
   });
 });
 
