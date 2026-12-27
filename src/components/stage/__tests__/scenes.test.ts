@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { upcomingDates } from "@/lib/dates";
 import { DEFAULT_PROFILE, salaryOf, withGross } from "@/lib/profile";
 import { DICTS, type Lang } from "@/lib/i18n";
+import { detailOf } from "../../details";
 import { DEFAULT_TUNING, buildStage, stageIds } from "../../stages";
 import { apportion, clockScene, columnScene, flowScene, paydayScene, stairScene, taxFreedomDate, yearScene, type Scene } from "../scenes";
 
@@ -82,6 +83,20 @@ describe("three languages", () => {
               if (lang !== "en") expect(text.replace(shared, ""), id).not.toMatch(/[A-Za-z]/);
             }
             expect(view.title, id).toMatch(script[lang]);
+            // Every part that can be tapped has a card, with somewhere to go from it
+            const drawn = view.scene(rect);
+            const topics = new Set([...drawn.dots, ...drawn.hot, ...drawn.labels].flatMap((k) => k.t ?? []));
+            expect(topics.size, `${id} can be tapped`).toBeGreaterThan(0);
+            for (const topic of [...topics].slice(0, 40)) {
+              const card = detailOf(topic, id, p, b, DEFAULT_TUNING, today, d);
+              expect(card, topic).not.toBeNull();
+              const said = [card!.title, card!.figure, card!.unit ?? "", card!.text, ...card!.sections.flatMap((k) => [k.title, k.note ?? "", ...k.rows.flatMap((x) => [x.text, x.show])])].join(" ");
+              expect(said, topic).not.toMatch(/undefined|NaN|Infinity|\*/);
+              if (lang !== "en") expect(said.replace(shared, ""), topic).not.toMatch(/[A-Za-z]/);
+              expect(card!.links.some((k) => k.to !== id), topic).toBe(true);
+              // Rows that lead deeper lead somewhere
+              for (const x of card!.sections.flatMap((k) => k.rows)) if (x.t) expect(detailOf(x.t, id, p, b, DEFAULT_TUNING, today, d), x.t).not.toBeNull();
+            }
             for (const r of [rect, { x: 0, y: 0, w: 288, h: 260 }]) {
               const s = view.scene(r);
               expect(s.dots.length, id).toBeGreaterThan(20);

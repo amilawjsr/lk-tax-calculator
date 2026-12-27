@@ -1,7 +1,7 @@
 import { formatNumber, formatShortPercent } from "@/lib/formatters";
 import type { Dict } from "@/lib/i18n";
 import type { SalaryBreakdown } from "@/lib/tax-engine";
-import type { PlaceId } from "@/lib/world";
+import type { GroupId, PlaceId } from "@/lib/world";
 
 /** What a dot is. The canvas maps each to a theme colour. */
 export type DotKind = "tax" | "epf" | "other" | "keep" | "boss" | "ink" | "ghost";
@@ -10,7 +10,10 @@ export type DotKind = "tax" | "epf" | "other" | "keep" | "boss" | "ink" | "ghost
  * Where a dot belongs. Most sit still. A `ring` dot rolls round a tube, and a
  * `stream` dot travels along its strand, so their place depends on time.
  */
-export type DotTarget =
+export type DotTarget = {
+  /** What a tap on this dot opens, such as `money:tax` or `country:VN`. Dots of one topic light up together */
+  t?: string;
+} & (
   | {
       at: "spot";
       x: number;
@@ -22,7 +25,7 @@ export type DotTarget =
       from?: { x: number; y: number };
     }
   | { at: "ring"; cx: number; cy: number; R: number; tube: number; a: number; b: number; r: number; kind: DotKind }
-  | { at: "stream"; strand: Strand; u: number; side: number; r: number; kind: DotKind };
+  | { at: "stream"; strand: Strand; u: number; side: number; r: number; kind: DotKind });
 
 export interface Strand {
   kind: DotKind;
@@ -38,6 +41,8 @@ export interface Shape {
   kind: DotKind;
   alpha: number;
   stroke?: boolean;
+  /** Fades in along this line: from x, y to x, y */
+  along?: [number, number, number, number];
 }
 
 export interface SceneLabel {
@@ -56,17 +61,17 @@ export interface SceneLabel {
   size?: number;
   strong?: boolean;
   flag?: PlaceId;
+  /** What a tap opens */
+  t?: string;
 }
 
+/** An area that opens a topic wherever it is tapped, not only on its dots. */
 export interface Hot {
-  id: string;
+  t: string;
   x: number;
   y: number;
   w: number;
   h: number;
-  /** Shown while the pointer rests here */
-  title: string;
-  lines: Array<{ kind: DotKind; text: string }>;
 }
 
 export interface Scene {
@@ -74,6 +79,8 @@ export interface Scene {
   labels: SceneLabel[];
   shapes: Shape[];
   hot: Hot[];
+  /** Ripples spread from here */
+  pulse?: { x: number; y: number };
 }
 
 export interface Rect {
@@ -87,8 +94,6 @@ export interface Seg {
   kind: DotKind;
   value: number;
   text: string;
-  /** How to write the value, when it is not plain money */
-  show?: string;
 }
 
 const GOLDEN = Math.PI * (3 - Math.sqrt(5));
@@ -105,6 +110,34 @@ function scene(dots: DotTarget[], rest: Partial<Scene> = {}): Scene {
     hot: [],
     ...rest,
   };
+}
+
+/** The topic under a point: an area if there is one, else the nearest dot or strand. */
+export function topicAt(s: Scene, x: number, y: number): string | null {
+  const area = s.hot.find((h) => x >= h.x && x < h.x + h.w && y >= h.y && y < h.y + h.h);
+  if (area) return area.t;
+  let best: string | null = null;
+  let near = 22;
+  const strands = new Set<Strand>();
+  for (const d of s.dots) {
+    if (!d.t) continue;
+    let far: number;
+    if (d.at === "spot") far = Math.hypot(d.x - x, d.y - y) - d.r;
+    else if (d.at === "ring") far = Math.max(0, Math.hypot(d.cx + Math.cos(d.a) * d.R - x, d.cy + Math.sin(d.a) * d.R - y) - d.tube);
+    else {
+      if (strands.has(d.strand)) continue;
+      strands.add(d.strand);
+      const { main, vertical, width } = d.strand;
+      const [m, c] = vertical ? [y, x] : [x, y];
+      if (m < main[0] || m > main[2]) continue;
+      far = Math.max(0, Math.abs(strandAt(d.strand, (m - main[0]) / (main[2] - main[0])).c - c) - width / 2);
+    }
+    if (far < near) {
+      near = far;
+      best = d.t;
+    }
+  }
+  return best;
 }
 
 /** Splits `total` into whole parts proportional to `weights`, with nothing lost to rounding. */
@@ -165,9 +198,10 @@ export function paydayScene(rect: Rect, b: SalaryBreakdown, d: Dict): Scene {
 
   const dots: DotTarget[] = [];
   const labels: SceneLabel[] = [
-    { id: "pay", x: cx, y: cy, big: true, n: b.grossMonthly, text: ballR > 74 ? d.word.yourPay : undefined, size: Math.min(ballR * 0.5, (ballR * 1.5) / (digits * 0.56)) },
+    { id: "pay", t: "money:gross", x: cx, y: cy, big: true, n: b.grossMonthly, text: ballR > 74 ? d.word.yourPay : undefined, size: Math.min(ballR * 0.5, (ballR * 1.5) / (digits * 0.56)) },
   ];
   const shapes: Shape[] = [];
+  const hot: Hot[] = [{ t: "money:gross", x: cx - ballR, y: cy - ballR, w: ballR * 2, h: ballR * 2 }];
   let x = cx - span / 2;
   let clock = POUR.start;
   segs.forEach((s, i) => {
@@ -183,17 +217,20 @@ export function paydayScene(rect: Rect, b: SalaryBreakdown, d: Dict): Scene {
         y: floor - 5 - (Math.floor(j / cols) + 0.5) * pitch,
         r: Math.min(step, pitch) * 0.42,
         kind: s.kind,
+        t: `money:${s.kind}`,
         wait: clock + (j / counts[i]) * time,
         from: { x: cx + Math.cos(angle) * out, y: cy + Math.sin(angle) * out },
       });
     }
     const [l, r] = [x, x + widths[i]];
+    shapes.push({ d: `M${l} ${top - 8}V${floor - 8}Q${l} ${floor} ${l + 8} ${floor}H${r - 8}Q${r} ${floor} ${r} ${floor - 8}V${top - 8}Z`, kind: s.kind, alpha: 0.22, along: [0, top - 8, 0, floor] });
+    hot.push({ t: `money:${s.kind}`, x: l, y: top - 8, w: r - l, h: floor - top + foot });
     shapes.push({ d: `M${l} ${top - 8}V${floor - 8}Q${l} ${floor} ${l + 8} ${floor}H${r - 8}Q${r} ${floor} ${r} ${floor - 8}V${top - 8}`, kind: "ink", alpha: 0.45, stroke: true });
-    labels.push({ id: s.kind, x: (l + r) / 2, y: floor + 6, n: s.value, count: { wait: clock + 0.5, time }, text: s.text, kind: s.kind });
+    labels.push({ id: s.kind, x: (l + r) / 2, y: floor + 6, n: s.value, count: { wait: clock + 0.5, time }, text: s.text, kind: s.kind, t: `money:${s.kind}` });
     clock += time + POUR.rest;
     x += widths[i] + gap;
   });
-  return scene(dots, { labels, shapes });
+  return scene(dots, { labels, shapes, hot });
 }
 
 /* An eight-hour day as a clock face that starts at nine. */
@@ -216,6 +253,7 @@ export function clockScene(rect: Rect, b: SalaryBreakdown, d: Dict): Scene {
         b: j * GOLDEN,
         r: Math.max(1.6, outer * 0.0145),
         kind: s.kind,
+        t: `money:${s.kind}`,
       });
     }
   });
@@ -235,7 +273,7 @@ export function clockScene(rect: Rect, b: SalaryBreakdown, d: Dict): Scene {
   const hourly = (b.netMonthly * 12) / (52 * 40);
   const digits = formatNumber(hourly).length;
   labels.push({
-    id: "mid", x: cx, y: cy, big: true, n: hourly,
+    id: "mid", t: "money:keep", x: cx, y: cy, big: true, n: hourly,
     text: R - tube > 82 ? d.clock.hour : undefined,
     size: Math.min(outer * 0.42, ((R - tube) * 1.62) / (digits * 0.56)),
   });
@@ -292,7 +330,7 @@ export function flowScene(rect: Rect, b: SalaryBreakdown, d: Dict): Scene {
       width: s.value * scale,
       vertical,
     };
-    shapes.push({ d: ribbon(strand), kind: s.kind, alpha: 0.2 });
+    shapes.push({ d: ribbon(strand), kind: s.kind, alpha: 0.42, along: vertical ? [0, ends[0], 0, ends[2]] : [ends[0], 0, ends[2], 0] });
     for (let j = 0; j < counts[i]; j++) {
       dots.push({
         at: "stream",
@@ -301,26 +339,27 @@ export function flowScene(rect: Rect, b: SalaryBreakdown, d: Dict): Scene {
         side: ((j * 0.7548) % 1) - 0.5,
         r: vertical ? 1.9 : 2.5,
         kind: s.kind,
+        t: `money:${s.kind}`,
       });
     }
   });
 
-  const put = (id: string, m: number, c: number, value: string, text: string, kind?: DotKind): SceneLabel =>
-    vertical ? { id, x: c, y: m, value, text, kind } : { id, x: m, y: c - 24, value, text, kind, align: id === "start" ? "right" : "left" };
+  const put = (id: string, m: number, c: number, value: string, text: string, t: string, kind?: DotKind): SceneLabel =>
+    vertical ? { id, t, x: c, y: m, value, text, kind } : { id, t, x: m, y: c - 24, value, text, kind, align: id === "start" ? "right" : "left" };
   const mean = (list: number[]) => list.reduce((a, v) => a + v, 0) / list.length;
   labels.push(
-    put("start", vertical ? m0 - 4 : ends[0] - 16, (Math.min(...start) + Math.max(...start)) / 2, formatNumber(total), employee ? d.word.companyPays : d.word.clientsPay)
+    put("start", vertical ? m0 - 4 : ends[0] - 16, (Math.min(...start) + Math.max(...start)) / 2, formatNumber(total), employee ? d.word.companyPays : d.word.clientsPay, "money:gross")
   );
   const endAt = vertical ? ends[2] + 8 : ends[2] + 16;
   const saved = strands.filter((s) => s.kind === "epf" || s.kind === "boss");
   strands.forEach((s, i) => {
     if (s.kind === "epf" || s.kind === "boss") return;
     const name = { keep: d.word.account, tax: d.word.tax, other: d.word.deductions }[s.kind as "keep" | "tax" | "other"];
-    labels.push(put(s.kind, endAt, finish[i], formatNumber(s.value), name, s.kind));
+    labels.push(put(s.kind, endAt, finish[i], formatNumber(s.value), name, `money:${s.kind}`, s.kind));
   });
   if (saved.length) {
     labels.push(
-      put("saved", endAt, mean(saved.map((s) => finish[strands.indexOf(s)])), formatNumber(b.totalRetirementSavingsMonthly), d.word.retirement, "epf")
+      put("saved", endAt, mean(saved.map((s) => finish[strands.indexOf(s)])), formatNumber(b.totalRetirementSavingsMonthly), d.word.retirement, "money:epf", "epf")
     );
   }
   spread(labels.slice(1), vertical ? "x" : "y", vertical ? 78 : 50, vertical ? rect.x + 40 : rect.y, vertical ? rect.x + rect.w - 40 : rect.y + rect.h - 44);
@@ -364,6 +403,7 @@ export interface Tread {
   amount: number;
   rate: number;
   name: string;
+  t?: string;
 }
 
 /**
@@ -402,6 +442,7 @@ export function stairScene(rect: Rect, treads: Tread[], d: Dict, opts: { spare?:
         y: floor - (y + 0.5) * dy,
         r: tread && y < red ? r * 1.15 : r * 0.42,
         kind: !tread ? "ghost" : y < red ? "tax" : "keep",
+        t: tread?.t,
       });
     }
   }
@@ -418,19 +459,15 @@ export function stairScene(rect: Rect, treads: Tread[], d: Dict, opts: { spare?:
     let same = 0;
     for (let k = i; k < treads.length && treads[k].rate === t.rate; k++) same += treads[k].amount;
     if (X(from + same) - x0 > 32 && treads[i - 1]?.rate !== t.rate) {
-      labels.push({ id: `r${i}`, x: (x0 + X(from + same)) / 2, y: floor + 6, text: rateText, strong: true });
+      labels.push({ id: `r${i}`, x: (x0 + X(from + same)) / 2, y: floor + 6, text: rateText, strong: true, t: t.t });
     }
-    hot.push({
-      id: `t${i}`, x: x0, y: rect.y, w: wide, h,
-      title: `${t.name}, ${formatNumber(t.amount)}`,
-      lines: [{ kind: t.rate ? "tax" : "keep", text: t.rate ? d.taxOn(rateText, formatNumber(t.amount * t.rate)) : d.word.noTax }],
-    });
+    if (t.t) hot.push({ t: t.t, x: x0, y: rect.y, w: wide, h: h + foot });
     if (opts.names && t.name !== named) {
       let run = 0;
       for (let k = i; k < treads.length && treads[k].name === t.name; k++) run += treads[k].amount;
       const x2 = X(from + run);
       if (x2 - x0 > t.name.length * 8) {
-        labels.push({ id: `n${i}`, x: (x0 + x2) / 2, y: floor + 28, text: t.name });
+        labels.push({ id: `n${i}`, x: (x0 + x2) / 2, y: floor + 28, text: t.name, t: t.t });
       }
       named = t.name;
     }
@@ -483,6 +520,7 @@ export function yearScene(rect: Rect, b: SalaryBreakdown, d: Dict): Scene {
         x: x0 + (k + 0.5) * col,
         y: y0 + (j + 0.5) * row,
         r: Math.min(col * 0.42, row * 0.44),
+        t: `money:${kinds[day] ?? "keep"}`,
         kind: kinds[day++] ?? "keep",
       });
     }
@@ -510,6 +548,7 @@ function monthBlocks(rect: Rect, kinds: DotKind[], months: string[]): Scene {
         x: x + ((k % 7) + 0.5) * pitch,
         y: y + 26 + (Math.floor(k / 7) + 0.5) * pitch,
         r: pitch * 0.42,
+        t: `money:${kinds[day] ?? "keep"}`,
         kind: kinds[day++] ?? "keep",
       });
     }
@@ -523,6 +562,7 @@ export interface Column {
   segs: Seg[];
   cap?: string;
   mine?: boolean;
+  t?: string;
 }
 
 /** Columns built from dots, every dot worth the same amount across the chart. */
@@ -553,24 +593,21 @@ export function columnScene(rect: Rect, cols: Column[], opts: { every?: number; 
           y: floor - (Math.floor(n / wide) + 0.5) * pitch,
           r: pitch * (s.kind === "ghost" ? 0.24 : 0.41),
           kind: s.kind,
+          t: c.t,
         });
       }
     });
     if (!opts.every || (i + (opts.from ?? 0)) % opts.every === 0) {
-      const foot: SceneLabel = { id: `l${c.id}`, x: cx, y: floor + 8, text: c.label, strong: c.mine };
+      const foot: SceneLabel = { id: `l${c.id}`, x: cx, y: floor + 8, text: c.label, strong: c.mine, t: c.t };
       if (slot < 30 && i === cols.length - 1) Object.assign(foot, { x: rect.x + rect.w, align: "right" });
       labels.push(foot);
     }
     if (c.cap) {
-      labels.push({ id: `c${c.id}`, x: cx, y: floor - Math.ceil(n / wide) * pitch - 28, text: c.cap, strong: true });
+      labels.push({ id: `c${c.id}`, x: cx, y: floor - Math.ceil(n / wide) * pitch - 28, text: c.cap, strong: true, t: c.t });
       const cap = labels[labels.length - 1];
       if (slot < 60 && i === cols.length - 1) Object.assign(cap, { x: rect.x + rect.w, align: "right" });
     }
-    hot.push({
-      id: c.id, x: cx - slot / 2, y: rect.y, w: slot, h: h + head,
-      title: c.label,
-      lines: c.segs.map((s) => ({ kind: s.kind, text: `${s.text} ${s.show ?? formatNumber(s.value)}` })),
-    });
+    if (c.t) hot.push({ t: c.t, x: cx - slot / 2, y: rect.y, w: slot, h: rect.h });
   });
   return scene(dots, { labels, hot });
 }
@@ -589,6 +626,7 @@ export function barScene(rect: Rect, rows: Column[]): Scene {
   const across = Math.min(pitch, rect.w / Math.ceil(Math.round(max / unit) / deep));
   const dots: DotTarget[] = [];
   const labels: SceneLabel[] = [];
+  const hot: Hot[] = [];
   rows.forEach((c, i) => {
     const top = rect.y + i * slot + (slot - head - thick) / 2;
     const counts = apportion(c.segs.map((s) => s.value), Math.round(totals[i] / unit));
@@ -601,13 +639,15 @@ export function barScene(rect: Rect, rows: Column[]): Scene {
           y: top + head + ((n % deep) + 0.5) * pitch,
           r: across * 0.41,
           kind: s.kind,
+          t: c.t,
         });
       }
     });
-    labels.push({ id: `l${c.id}`, x: rect.x, y: top, align: "left", text: c.label, strong: true });
+    labels.push({ id: `l${c.id}`, x: rect.x, y: top, align: "left", text: c.label, strong: true, t: c.t });
     if (c.cap) labels.push({ id: `c${c.id}`, x: rect.x + rect.w, y: top, align: "right", text: c.cap });
+    if (c.t) hot.push({ t: c.t, x: rect.x, y: rect.y + i * slot, w: rect.w, h: slot });
   });
-  return scene(dots, { labels });
+  return scene(dots, { labels, hot });
 }
 
 let pen: CanvasRenderingContext2D | null = null;
@@ -621,10 +661,10 @@ function textWidth(text: string): number {
 }
 
 export interface Row {
-  id: PlaceId;
+  /** A country, or a group of them when `group` is set */
+  id: string;
+  group?: GroupId;
   name: string;
-  /** Fuller name, for the pop-up */
-  title?: string;
   segs: Seg[];
   cap: string;
 }
@@ -633,15 +673,24 @@ export interface Row {
  * Countries ranked in rows, best at the top. Where the screen is too short for all of them,
  * it keeps the top ones and always `mine`, each still numbered with its true place.
  */
-export function rankScene(rect: Rect, all: Row[], mine: PlaceId, capW: number, most = 99): Scene {
+export function rankScene(rect: Rect, all: Row[], mine: PlaceId, capW: number, most = 99, around = false): Scene {
   const fit = Math.max(3, Math.min(most, Math.floor(rect.h / 21)));
   const ranked = all.map((row, i) => ({ ...row, place: i + 1 }));
   const at = ranked.findIndex((r) => r.id === mine);
-  const rows = at >= fit ? [...ranked.slice(0, fit - 1), ranked[at]] : ranked.slice(0, fit);
+  let rows = at >= fit ? [...ranked.slice(0, fit - 1), ranked[at]] : ranked.slice(0, fit);
+  if (around && ranked.length > fit) {
+    // Too many to show: keep the top, the bottom, and the ones just above and below `mine`
+    const last = ranked.length - 1;
+    const wanted = new Set([at, 0, last]);
+    for (let k = 1; wanted.size < fit; k++) {
+      for (const i of [at - k, at + k, k, last - k]) if (i >= 0 && i <= last && wanted.size < fit) wanted.add(i);
+    }
+    rows = ranked.filter((_, i) => wanted.has(i));
+  }
   const slot = Math.min(rect.h / rows.length, 52);
   const top = rect.y + (rect.h - slot * rows.length) / 2;
-  const nameW = Math.min(rect.w * 0.55, 66 + Math.max(...rows.map((r) => textWidth(r.name))));
-  const barW = Math.max(60, rect.w - nameW - capW);
+  const nameW = Math.min(rect.w * 0.63, 66 + Math.max(...rows.map((r) => textWidth(r.name))));
+  const barW = Math.max(48, rect.w - nameW - capW);
   const totals = rows.map((r) => r.segs.reduce((s, x) => s + Math.max(0, x.value), 0));
   const max = Math.max(...totals, 1e-9);
   const thick = Math.min(slot * 0.62, 26);
@@ -654,6 +703,7 @@ export function rankScene(rect: Rect, all: Row[], mine: PlaceId, capW: number, m
   const hot: Hot[] = [];
   rows.forEach((row, i) => {
     const mid = top + (i + 0.5) * slot;
+    const t = row.group ? `group:${row.group}` : `country:${row.id}`;
     const counts = apportion(row.segs.map((s) => Math.max(0, s.value)), Math.round((totals[i] / max) * long * deep));
     let k = 0;
     row.segs.forEach((s, j) => {
@@ -664,18 +714,15 @@ export function rankScene(rect: Rect, all: Row[], mine: PlaceId, capW: number, m
           y: mid - thick / 2 + ((k % deep) + 0.5) * pitch,
           r: pitch * 0.41,
           kind: s.kind,
+          t,
         });
       }
     });
     const strong = row.id === mine;
     labels.push({ id: `p${row.id}`, x: rect.x + 20, y: mid - 11, align: "right", text: String(row.place), strong });
-    labels.push({ id: `l${row.id}`, x: rect.x + 27, y: mid - 11, align: "left", text: row.name, flag: row.id, strong });
+    labels.push({ id: `l${row.id}`, x: rect.x + 27, y: mid - 11, align: "left", text: row.name, t, flag: row.group ? undefined : (row.id as PlaceId), strong });
     labels.push({ id: `c${row.id}`, x: rect.x + rect.w, y: mid - 11, align: "right", text: row.cap, strong });
-    hot.push({
-      id: row.id, x: rect.x, y: mid - slot / 2, w: rect.w, h: slot,
-      title: row.title ?? row.name,
-      lines: row.segs.map((s) => ({ kind: s.kind, text: `${s.text} ${s.show ?? formatNumber(s.value)}` })),
-    });
+    hot.push({ t, x: rect.x, y: mid - slot / 2, w: rect.w, h: slot });
   });
   return scene(dots, { labels, hot });
 }
@@ -693,6 +740,7 @@ export function blockScene(rect: Rect, kinds: DotKind[], perRow: number, centreF
       y: y0 + (Math.floor(i / perRow) + 0.5) * pitch,
       r: pitch * 0.41,
       kind,
+      t: `money:${kind}`,
     }))
   );
 }
@@ -717,6 +765,7 @@ export function monthScene(rect: Rect, spent: number): Scene {
         y: y0 + (Math.floor(day / perRow) + 0.5) * cell + Math.sin(p * GOLDEN) * rad,
         r: step * 0.68,
         kind: used ? "ink" : "keep",
+        t: used ? "living:spent" : "living:saved",
       });
     }
   }
@@ -786,6 +835,7 @@ export function bubbleScene(bubbles: Bubble[], picked: string | null): Scene {
         b: j * GOLDEN,
         r: 1.9,
         kind: (b.id === picked ? "ink" : "keep") as DotKind,
+        t: `move:${b.id}`,
       }))
     )
   );
@@ -814,12 +864,15 @@ export function wheelScene(rect: Rect, dates: WheelDate[]): Scene {
   const dots: DotTarget[] = [];
   for (let d = 0; d < 365; d++) {
     const hit = marks.get(d);
+    const ahead = dates.find((k) => k.days >= d);
     dots.push({
       at: "spot",
       x: cx + Math.cos(angle(d)) * R,
       y: cy + Math.sin(angle(d)) * tall,
       r: hit ? (d === next ? 11 : 7) : d < next ? 2.6 : 1.5,
       kind: hit ? (d === next ? "tax" : "keep") : d < next ? "tax" : "ghost",
+      // The days before a date belong to it, so its card lights the way there
+      t: ahead && `date:${ahead.id}`,
     });
   }
   const labels = dates.map((d): SceneLabel => {
@@ -827,6 +880,7 @@ export function wheelScene(rect: Rect, dates: WheelDate[]): Scene {
     const c = Math.cos(a);
     return {
       id: d.id,
+      t: `date:${d.id}`,
       x: cx + c * (R + 18),
       y: cy + Math.sin(a) * (tall + 10) - 22,
       align: c > 0 ? "left" : "right",
@@ -845,4 +899,151 @@ export function wheelScene(rect: Rect, dates: WheelDate[]): Scene {
     }
   }
   return scene(dots, { labels });
+}
+
+/** The dots of the world map: columns, rows, and for each country a flat list of column, row, column, row */
+export interface WorldMap {
+  cols: number;
+  rows: number;
+  dots: Record<string, number[]>;
+}
+
+/** The world in dots. `mine` is drawn large and named, and every country with a figure opens with a tap. */
+export function mapScene(rect: Rect, map: WorldMap, places: Partial<Record<string, DotKind>>, mine: PlaceId, name: string): Scene {
+  const across = Math.min(rect.w / map.cols, (rect.h - 24) / map.rows);
+  // A tall screen has room to spare, so the rows open up a little
+  const down = Math.min((rect.h - 24) / map.rows, across * 1.3);
+  const left = rect.x + (rect.w - across * map.cols) / 2;
+  const top = rect.y + (rect.h - down * map.rows) / 2;
+  const dots: DotTarget[] = [];
+  const labels: SceneLabel[] = [];
+  let pulse: Scene["pulse"];
+  for (const [id, cells] of Object.entries(map.dots)) {
+    const kind = places[id];
+    for (let i = 0; i < cells.length; i += 2) {
+      const x = left + (cells[i] + 0.5) * across;
+      const y = top + (cells[i + 1] + 0.5) * down;
+      const own = id === mine;
+      dots.push({ at: "spot", x, y, r: own ? Math.max(across * 0.95, 5) : across * (kind ? 0.43 : 0.24), kind: kind ?? "ghost", t: kind && `country:${id}` });
+      if (own) {
+        labels.push({ id: "mine", x, y: y + Math.max(across, 5) + 3, text: name, strong: true, t: `country:${id}` });
+        pulse = { x, y };
+      }
+    }
+  }
+  return scene(dots, { labels, pulse });
+}
+
+/** A round flag in the crowd of all countries */
+export interface Face {
+  id: PlaceId;
+  x: number;
+  y: number;
+  r: number;
+}
+
+/**
+ * Every country at once, best at the top left. Sri Lanka stands in a row of its own,
+ * so whoever is above does better and whoever is below does worse.
+ */
+export function packFaces(rect: Rect, list: PlaceId[], mine: PlaceId): Face[] {
+  const at = list.indexOf(mine);
+  const above = list.slice(0, at);
+  const below = list.slice(at + 1);
+  const strip = Math.min(64, Math.max(40, rect.h * 0.14));
+  let size = 50;
+  const perRow = () => Math.max(1, Math.floor(rect.w / size));
+  const lines = () => Math.ceil(above.length / perRow()) + Math.ceil(below.length / perRow());
+  while (size > 8 && lines() * size + strip > rect.h - 8) size -= 0.5;
+  const cols = perRow();
+  const step = Math.min(rect.w / cols, size * 1.15);
+  const cx = rect.x + rect.w / 2;
+  const top = rect.y + (rect.h - lines() * size - strip) / 2;
+  const lay = (ids: PlaceId[], y0: number, first: number): Face[] =>
+    ids.map((id, i) => {
+      // `first` places start the block, which lets the part-filled row sit at the outer edge
+      const row = i < first ? 0 : 1 + Math.floor((i - first) / cols);
+      const col = i < first ? i : (i - first) % cols;
+      const wide = i < first ? first : Math.min(cols, ids.length - first - (row - 1) * cols);
+      return { id, x: cx + (col - (wide - 1) / 2) * step, y: y0 + (row + 0.5) * size, r: size * 0.39 };
+    });
+  const up = above.length % cols || Math.min(cols, above.length);
+  const mid = top + Math.ceil(above.length / cols) * size + strip / 2;
+  return [
+    ...lay(above, top, up),
+    { id: mine, x: rect.x + rect.w * 0.2, y: mid, r: strip * 0.36 },
+    ...lay(below, mid + strip / 2, Math.min(cols, below.length)),
+  ];
+}
+
+/** A coloured ring behind each flag, and a line of dots at Sri Lanka's level. */
+export function crowdScene(rect: Rect, faces: Face[], kinds: Partial<Record<PlaceId, DotKind>>, mine: PlaceId, name: string): Scene {
+  const own = faces.find((f) => f.id === mine)!;
+  const dots: DotTarget[] = faces.map((f) => ({ at: "spot", x: f.x, y: f.y, r: f.r + Math.max(2, f.r * 0.17), kind: kinds[f.id] ?? "other", t: `country:${f.id}` }));
+  const from = own.x + own.r + 24 + textWidth(name);
+  const line = (a: number, z: number) => {
+    for (let x = a; x < z; x += 9) dots.push({ at: "spot", x, y: own.y, r: 1.7, kind: "ink" });
+  };
+  line(rect.x, own.x - own.r - 9);
+  line(from, rect.x + rect.w);
+  return scene(dots, { labels: [{ id: "mine", x: own.x + own.r + 12, y: own.y - 11, align: "left", text: name, strong: true, t: `country:${mine}` }], pulse: { x: own.x, y: own.y } });
+}
+
+export interface Duel {
+  id: string;
+  title: string;
+  /** What the two figures mean, in words */
+  says: string;
+  sides: [Side, Side];
+}
+interface Side {
+  id: PlaceId;
+  name: string;
+  value: number;
+  cap: string;
+  kind: DotKind;
+}
+
+/** Two countries face to face. From the middle, each bar grows towards its own flag. */
+export function duelScene(rect: Rect, duels: Duel[]): Scene {
+  const head = 34;
+  const cx = rect.x + rect.w / 2;
+  const slot = Math.min((rect.h - head) / duels.length, 132);
+  const top = rect.y + (rect.h - head - slot * duels.length) / 2;
+  const talk = slot >= 74;
+  const thick = Math.max(8, Math.min(slot - (talk ? 54 : 26), 40));
+  const capW = 10 + Math.max(...duels.flatMap((q) => q.sides.map((s) => textWidth(s.cap))));
+  const barW = Math.min(rect.w / 2 - capW - 5, 420);
+  const share = (q: Duel, s: Side) => Math.max(0, s.value) / Math.max(...q.sides.map((o) => o.value), 1e-9);
+  const area = duels.reduce((sum, q) => sum + q.sides.reduce((a, s) => a + share(q, s), 0) * barW * thick, 0);
+  const deep = Math.max(1, Math.round(thick / Math.sqrt(area / DOTS)));
+  const pitch = thick / deep;
+  const dots: DotTarget[] = [];
+  const hot: Hot[] = [];
+  const labels: SceneLabel[] = duels[0].sides.map((s, j) => ({
+    id: `name${j}`, x: cx + (j ? 14 : -14), y: top, align: j ? "left" : "right", text: s.name, flag: s.id, strong: true, t: `country:${s.id}`,
+  }));
+  duels.forEach((q, i) => {
+    const y0 = top + head + i * slot;
+    const mid = y0 + 23 + thick / 2;
+    labels.push({ id: `t${q.id}`, x: cx, y: y0, text: q.title, t: `ask:${q.id}` });
+    q.sides.forEach((s, j) => {
+      const way = j ? 1 : -1;
+      const long = Math.max(1, Math.round((share(q, s) * barW) / pitch));
+      for (let k = 0; k < long * deep; k++) {
+        dots.push({
+          at: "spot",
+          x: cx + way * (5 + (Math.floor(k / deep) + 0.5) * pitch),
+          y: mid - thick / 2 + ((k % deep) + 0.5) * pitch,
+          r: pitch * 0.41,
+          kind: s.kind,
+          t: `ask:${q.id}`,
+        });
+      }
+      labels.push({ id: `c${q.id}${j}`, x: cx + way * (13 + long * pitch), y: mid - 11, align: j ? "left" : "right", text: s.cap, strong: true });
+    });
+    if (talk) labels.push({ id: `s${q.id}`, x: cx, y: mid + thick / 2 + 4, text: q.says, strong: true });
+    hot.push({ t: `ask:${q.id}`, x: rect.x, y: y0, w: rect.w, h: slot });
+  });
+  return scene(dots, { labels, hot, shapes: [{ d: `M${cx} ${top + head}V${top + head + slot * duels.length - 8}`, kind: "ghost", alpha: 0.25, stroke: true }] });
 }

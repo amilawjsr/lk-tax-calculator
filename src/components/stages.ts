@@ -1,3 +1,4 @@
+import map from "@/data/map.json";
 import { upcomingDates } from "@/lib/dates";
 import { formatCompactLKR, formatNumber as n, formatShortPercent as pct } from "@/lib/formatters";
 import type { Dict } from "@/lib/i18n";
@@ -14,24 +15,35 @@ import {
 } from "@/lib/profile";
 import type { SalaryBreakdown } from "@/lib/tax-engine";
 import {
-  ALL,
+  against,
   askFor,
   atTheBank,
   country,
   home,
+  incomeOf,
+  keptShare,
+  known,
+  measure,
+  median,
+  members,
   outcome,
+  PEER_IDS,
   priceYears,
   pricesAhead,
   pricesNow,
   rankPlaces,
-  REGIONS,
+  REGION_IDS,
   samePay,
+  TAXED,
+  taxed,
+  taxedMembers,
   typicalPay,
   type CountryId,
+  type GroupId,
+  type Measure,
   type Outcome,
   type PlaceId,
   type Priority,
-  type Region,
 } from "@/lib/world";
 import {
   apportion,
@@ -40,9 +52,13 @@ import {
   bubbleScene,
   clockScene,
   columnScene,
+  crowdScene,
+  duelScene,
   flowScene,
+  mapScene,
   monthScene,
   packBubbles,
+  packFaces,
   paydayScene,
   rankScene,
   stairScene,
@@ -52,6 +68,8 @@ import {
   yearScene,
   type Bubble,
   type DotKind,
+  type Duel,
+  type Face,
   type Rect,
   type Scene,
   type Seg,
@@ -59,12 +77,13 @@ import {
 
 export type StageId = keyof Dict["stage"];
 
-/** The stages in order, in the five parts named by `groups` in the dictionaries. */
+/** The stages in order, in the parts named by `groups` in the dictionaries. */
 export const PARTS: StageId[][] = [
   ["payday", "map", "bands", "clock", "days"],
   ["next", "ladder", "raise", "contract"],
   ["budget", "decade", "pot", "living"],
-  ["taxes", "worth", "inflation", "prices", "best", "offer"],
+  ["globe", "crowd", "versus", "groups", "members", "prices"],
+  ["taxes", "worth", "best", "offer"],
   ["year", "moves", "dates"],
 ];
 
@@ -74,7 +93,10 @@ export interface Tuning {
   inflation: number;
   /** How fast they rise on average over the years ahead */
   longPrices: number;
-  region: Region;
+  /** The countries on show */
+  group: GroupId;
+  sort: "regions" | "peers";
+  measure: Measure;
   priority: Priority;
   /** Pay abroad, against the average there */
   level: number;
@@ -93,15 +115,22 @@ export const DEFAULT_TUNING: Tuning = {
   raise: 0.08,
   living: 0.6,
   picked: null,
-  region: "popular",
+  group: "south",
+  sort: "regions",
+  measure: "income",
   priority: "balanced",
   level: 1,
   place: "LK",
   offer: null,
 };
 
-/** Where an offer can come from: the chosen country, or a well-known one while Sri Lanka is chosen. */
-export const offerPlace = (t: Tuning): CountryId => (t.place === "LK" ? "AU" : t.place);
+/** Where an offer can come from: the chosen country, or a well-known one where we have no tax rules. */
+export const offerPlace = (t: Tuning): CountryId => (taxed(t.place) ? t.place : "AU");
+/** The country beside Sri Lanka. */
+export const rival = (t: Tuning): PlaceId => (t.place === "LK" ? "VN" : t.place);
+/** Groups with enough countries whose tax rules we have. */
+export const taxGroups = [...PEER_IDS, ...REGION_IDS].filter((g) => taxedMembers(g).length > 1);
+export const taxGroup = (t: Tuning): GroupId => (taxGroups.includes(t.group) ? t.group : "popular");
 export const offerOf = (t: Tuning) => t.offer ?? Math.round(typicalPay(offerPlace(t), 1));
 
 export interface StageView {
@@ -109,34 +138,96 @@ export interface StageView {
   title: string;
   note?: string;
   legend?: Array<{ kind: DotKind; text: string }>;
-  controls?: Array<"mode" | "inflation" | "longPrices" | "region" | "priority" | "level" | "place" | "offer" | "raise" | "living" | "extras" | "share" | "story">;
+  controls?: Array<"mode" | "inflation" | "longPrices" | "group" | "taxGroup" | "measure" | "sort" | "rival" | "priority" | "level" | "place" | "offer" | "raise" | "living" | "extras" | "share" | "story">;
   scene: (rect: Rect) => Scene;
   bubbles?: (rect: Rect) => Bubble[];
+  /** Every country as a round flag */
+  faces?: (rect: Rect) => Face[];
   moves?: Move[];
 }
 
-const EPF_RETURN = 0.09;
-const POT_YEARS = 20;
+export const EPF_RETURN = 0.09;
+export const POT_YEARS = 20;
 const DAY_START = 9 * 60;
 const DAY_MINUTES = 8 * 60;
 
 /** Long-range figures are guesses, so they are shown as round ones. */
-function rough(v: number, d: Dict): string {
+export function rough(v: number, d: Dict): string {
   if (v >= 1_000_000) return d.million((v / 1_000_000).toFixed(v >= 10_000_000 ? 0 : 1));
   const step = 10 ** Math.max(0, Math.floor(Math.log10(Math.max(1, v))) - 1);
   return n(Math.round(v / step) * step);
 }
 
-const times = (v: number) => (v >= 9.95 ? v.toFixed(0) : String(Number(v.toFixed(1))));
+export const times = (v: number) => (v >= 9.95 ? v.toFixed(0) : String(Number(v.toFixed(1))));
 /** Names the place whose local taxes were used, where they differ inside a country. */
 export const placeTitle = (id: PlaceId, d: Dict) => (id in d.where ? `${d.place[id]}, ${d.where[id as keyof Dict["where"]]}` : d.place[id]);
-const inRegion = (id: PlaceId, region: Region) => (REGIONS[region] as PlaceId[]).includes(id);
+
+export const VERDICT: Record<string, DotKind> = { "1": "keep", "0": "other", "-1": "tax" };
+export const written = (v: number, by: Measure) => (by === "income" ? formatCompactLKR(Math.round(v / 1000) * 1000) : by === "prices" ? pct(v / 100) : pct(v, 0));
 
 /** Three figures are as exact as these comparisons get. */
-function roundTo3(v: number): number {
+export function roundTo3(v: number): number {
   const step = 10 ** Math.max(0, Math.floor(Math.log10(Math.max(1, v))) - 2);
   return Math.round(v / step) * step;
 }
+
+/** Every country with a figure, best first. */
+export function inOrder(by: Measure, b: SalaryBreakdown): Array<{ id: PlaceId; v: number }> {
+  return known
+    .flatMap((id) => {
+      const v = measure(id, by, b);
+      return v === null ? [] : [{ id, v }];
+    })
+    .sort((x, y) => (by === "prices" ? x.v - y.v : y.v - x.v));
+}
+
+/** What 100 in 2020 costs in each later year. */
+export function priceTrail(place: PlaceId) {
+  const cols = [{ year: 2020, rate: 0, forecast: false, cost: 100 }];
+  for (const y of priceYears(place, 2021)) cols.push({ ...y, cost: cols[cols.length - 1].cost * (1 + y.rate / 100) });
+  return cols;
+}
+
+export interface Question {
+  id: "income" | "tax" | "now" | "ahead";
+  by: Measure;
+  title: string;
+  theirs: number;
+  mine: number;
+  verdict: 1 | 0 | -1;
+  /** The difference in plain words */
+  says: string;
+}
+
+/** Everything we can ask about a country and Sri Lanka, leaving out what is not known. */
+export function questions(other: PlaceId, b: SalaryBreakdown, d: Dict): Question[] {
+  const name = d.place[other];
+  const say = d.versus.say;
+  const list: Array<[Question["id"], Measure, number | null, number | null]> = [
+    ["income", "income", incomeOf(other), incomeOf("LK")],
+    ["tax", "tax", keptShare(other, b), keptShare("LK", b)],
+    ["now", "prices", pricesNow(other).rate, pricesNow("LK").rate],
+    ["ahead", "prices", pricesAhead(other), pricesAhead("LK")],
+  ];
+  return list.flatMap(([id, by, theirs, mine]) => {
+    if (theirs === null || mine === null) return [];
+    const verdict = against(theirs, mine, by);
+    const [high, low] = theirs > mine ? [theirs, mine] : [mine, theirs];
+    const winner = theirs > mine ? name : d.place.LK;
+    const gap = String(Number(((high - low) * 100).toFixed(high - low < 0.095 ? 1 : 0)));
+    const says =
+      by === "prices"
+        ? say.prices(n100(theirs), n100(mine))
+        : verdict === 0
+          ? d.world.same
+          : by === "income"
+            ? say.income(winner, high / low < 1.1 ? (high / low).toFixed(2) : times(high / low))
+            : say.tax(winner, gap);
+    return [{ id, by, title: d.versus[id], theirs, mine, verdict, says }];
+  });
+}
+/** What 100 rupees of shopping becomes after a price rise. */
+const n100 = (rate: number) => (100 + rate).toFixed(1).replace(".0", "");
 
 export function stageIds(p: Profile, salary: SalaryBreakdown): StageId[] {
   return PARTS.flat().filter(
@@ -185,7 +276,7 @@ export function buildStage(
     case "bands": {
       const treads = b.slabs
         .filter((s) => s.monthlyTaxableInSlab > 0.5)
-        .map((s) => ({ amount: s.monthlyTaxableInSlab, rate: s.rate, name: s.rate ? d.band(pct(s.rate, 0)) : w.taxFree }));
+        .map((s) => ({ amount: s.monthlyTaxableInSlab, rate: s.rate, t: `band:${s.index}`, name: s.rate ? d.band(pct(s.rate, 0)) : w.taxFree }));
       const spare = b.nextSlab && b.nextSlab.monthlyHeadroom < b.taxableMonthly ? b.nextSlab.monthlyHeadroom : 0;
       return {
         title: taxed ? d.bands.title(pct(b.marginalTaxRate, 0), pct(b.effectiveTaxRate)) : d.bands.free,
@@ -248,11 +339,10 @@ export function buildStage(
             r,
             [0.5, 1, 1.5, 2, 3, 5].map((f) => {
               const s = at(f);
-              const part = (kind: DotKind, v: number, text: string): Seg => ({
-                kind, text, value: (Math.max(0, v) / s.grossMonthly) * 100, show: `${pct(v / s.grossMonthly)}, ${n(v)}`,
-              });
+              const part = (kind: DotKind, v: number, text: string): Seg => ({ kind, text, value: (Math.max(0, v) / s.grossMonthly) * 100 });
               return {
                 id: String(f),
+                t: `salary:${f}`,
                 label: formatCompactLKR(s.grossMonthly),
                 mine: f === 1,
                 cap: pct(s.takeHomeRatio, 0),
@@ -283,6 +373,7 @@ export function buildStage(
               const real = up.net - lost;
               return {
                 id: String(k),
+                t: `raise:${k}`,
                 label: `${k}%`,
                 cap: `${real > 0 ? "+" : ""}${formatCompactLKR(real)}`,
                 segs: segs(["tax", up.tax, w.tax], ["epf", up.epf, w.epf], ["ghost", Math.min(lost, up.net), d.raise.lost], ["keep", real, d.raise.gain]),
@@ -305,6 +396,7 @@ export function buildStage(
             r,
             options.map((o) => ({
               id: o.id,
+              t: `deal:${o.id}`,
               label: c[o.id],
               cap: r.w < 320 ? n(o.inHand) : c.inHand(n(o.inHand)),
               segs: segs(["keep", o.inHand, c.hand], ["epf", o.savings, c.savings], ["tax", o.tax, w.tax]),
@@ -324,8 +416,8 @@ export function buildStage(
         legend: now > 0.5 ? legend(["tax", w.tax], ["keep", d.budget.back, saved]) : legend(["keep", w.taxFree]),
         scene: (r) =>
           barScene(r, [
-            { id: "now", label: d.budget.now, cap: n(now), segs: now > 0.5 ? segs(["tax", now, w.tax]) : free },
-            { id: "then", label: d.budget.then, cap: n(then), segs: now > 0.5 ? segs(["tax", then, w.tax], ["keep", saved, d.budget.back]) : free },
+            { id: "now", t: "rules:now", label: d.budget.now, cap: n(now), segs: now > 0.5 ? segs(["tax", now, w.tax]) : free },
+            { id: "then", t: "rules:2027", label: d.budget.then, cap: n(then), segs: now > 0.5 ? segs(["tax", then, w.tax], ["keep", saved, d.budget.back]) : free },
           ]),
       };
     }
@@ -347,6 +439,7 @@ export function buildStage(
             r,
             points.map((q) => ({
               id: String(q.year),
+              t: `ahead:${q.year}`,
               label: from ? String(from + q.year) : `+${q.year}`,
               cap: q.year === 0 || q.year === 10 ? formatCompactLKR(q.net) : undefined,
               segs: segs(["keep", Math.min(q.real, q.net), d.decade.real], ["ghost", q.net - q.real, d.decade.prices]),
@@ -371,6 +464,7 @@ export function buildStage(
             r,
             points.slice(1).map((q) => ({
               id: String(q.year),
+              t: `pot:${q.year}`,
               label: d.pot.years(q.year),
               cap: q.year === POT_YEARS ? rough(q.pot, d) : undefined,
               segs: segs(["epf", q.paidIn, d.pot.paid], ["keep", q.pot - q.paidIn, d.pot.interest]),
@@ -392,24 +486,144 @@ export function buildStage(
       };
     }
 
+    case "globe": {
+      const by = t.measure;
+      const mine = measure("LK", by, b)!;
+      const places: Partial<Record<PlaceId, DotKind>> = {};
+      const count = { "1": 0, "0": 0, "-1": 0 };
+      for (const c of known) {
+        const v = measure(c, by, b);
+        if (v === null) continue;
+        const verdict = String(against(v, mine, by)) as keyof typeof count;
+        if (c !== "LK") count[verdict]++;
+        places[c] = c === "LK" ? "ink" : VERDICT[verdict];
+      }
+      const all = count["1"] + count["0"] + count["-1"];
+      const [more, less] = d.world.than[by];
+      return {
+        title: d.globe[by](count["1"], all),
+        note: d.globe.notes[by],
+        legend: legend(["keep", `${more} ${count["1"]}`], ["tax", `${less} ${count["-1"]}`], ["other", `${d.world.same} ${count["0"]}`, count["0"]], ["ghost", d.world.unknown]),
+        controls: ["measure", "rival"],
+        scene: (r) => mapScene(r, map, places, "LK", d.place.LK),
+      };
+    }
+
+    case "crowd": {
+      const by = t.measure;
+      const list = inOrder(by, b);
+      const place = list.findIndex((o) => o.id === "LK") + 1;
+      const mine = measure("LK", by, b)!;
+      const kinds = Object.fromEntries(list.map((o) => [o.id, o.id === "LK" ? "ink" : VERDICT[against(o.v, mine, by)]]));
+      const [more, less] = d.world.than[by];
+      const faces = (r: Rect) => packFaces(r, list.map((o) => o.id), "LK");
+      return {
+        title: d.crowd[by](place, list.length),
+        note: d.crowd.note,
+        legend: legend(["keep", more], ["tax", less], ["other", d.world.same]),
+        controls: ["measure"],
+        faces,
+        scene: (r) => crowdScene(r, faces(r), kinds, "LK", `${d.place.LK}, ${d.crowd.spot(place, list.length)}`),
+      };
+    }
+
+    case "groups": {
+      const by = t.measure;
+      const mine = measure("LK", by, b)!;
+      const rows = (t.sort === "regions" ? REGION_IDS : PEER_IDS).flatMap((g) => {
+        const list = members(g).map((c) => measure(c, by, b)).filter((v) => v !== null);
+        // One country is not a group
+        return list.length > 1 ? [{ id: g as string, group: g as GroupId, name: d.world.groups[g], v: median(list) }] : [];
+      });
+      const beaten = rows.filter((r) => against(r.v, mine, by) < 0).length;
+      const sorted = [...rows, { id: "LK", group: undefined, name: d.place.LK, v: mine }].sort((x, y) => (by === "prices" ? x.v - y.v : y.v - x.v));
+      return {
+        title: d.clusters[by](beaten, rows.length),
+        note: d.clusters.note,
+        legend: legend(["keep", d.world.than[by][0]], ["tax", d.world.than[by][1]]),
+        controls: ["measure", "sort"],
+        scene: (r) =>
+          rankScene(
+            r,
+            sorted.map((o) => ({
+              id: o.id, group: o.group, name: o.name, cap: written(o.v, by),
+              segs: [{ kind: o.group ? VERDICT[against(o.v, mine, by)] : "ink", value: Math.max(0, o.v), text: d.world.measures[by] }],
+            })),
+            "LK",
+            56,
+            99,
+            true
+          ),
+      };
+    }
+
+    case "members": {
+      const by = t.measure;
+      const mine = measure("LK", by, b)!;
+      const rows = members(t.group).flatMap((c) => {
+        const v = measure(c, by, b);
+        return v === null ? [] : [{ id: c, v }];
+      });
+      const better = rows.filter((r) => against(r.v, mine, by) > 0).length;
+      const sorted = [...rows, { id: "LK" as PlaceId, v: mine }].sort((x, y) => (by === "prices" ? x.v - y.v : y.v - x.v));
+      const about = t.group in d.world.about ? d.world.about[t.group as keyof typeof d.world.about] : null;
+      return {
+        title: `${d.world.groups[t.group]}: ${d.globe[by](better, rows.length)}`,
+        note: about ? `${about}. ${d.globe.notes[by]}` : d.globe.notes[by],
+        legend: legend(["keep", d.world.than[by][0]], ["tax", d.world.than[by][1]]),
+        controls: ["measure", "group"],
+        scene: (r) =>
+          rankScene(
+            r,
+            sorted.map((o) => ({
+              id: o.id, name: d.place[o.id], cap: written(o.v, by),
+              segs: [{ kind: o.id === "LK" ? "ink" : VERDICT[against(o.v, mine, by)], value: Math.max(0, o.v), text: d.world.measures[by] }],
+            })),
+            "LK",
+            56,
+            99,
+            true
+          ),
+      };
+    }
+
+    case "versus": {
+      const other = rival(t);
+      const asked = questions(other, b, d);
+      const side = (c: PlaceId, v: number, by: Measure, best: boolean) => ({ id: c, name: d.place[c], value: v, cap: written(v, by), kind: (best ? "keep" : "other") as DotKind });
+      const duels: Duel[] = asked.map((q) => ({
+        id: q.id, title: q.title, says: q.says,
+        sides: [side(other, q.theirs, q.by, q.verdict > 0), side("LK", q.mine, q.by, q.verdict < 0)],
+      }));
+      const wins = asked.filter((q) => q.verdict > 0).length;
+      return {
+        title: wins ? d.versus.title(d.place[other], wins, duels.length) : d.versus.none(d.place[other]),
+        note: d.versus.note,
+        legend: legend(["keep", d.versus.wins]),
+        controls: ["rival"],
+        scene: (r) => duelScene(r, duels),
+      };
+    }
+
     case "taxes": {
       const mine = home(b);
-      const moved = ALL.map((c) => outcome(c, samePay(c, b.grossMonthly)));
+      const moved = TAXED.map((c) => outcome(c, samePay(c, b.grossMonthly)));
       const beaten = moved.filter((o) => o.share < mine.share).length;
-      const rows = [mine, ...moved.filter((o) => inRegion(o.id, t.region))].sort((x, y) => y.share - x.share);
+      const shown = taxedMembers(taxGroup(t));
+      const rows = [mine, ...moved.filter((o) => shown.includes(o.id as CountryId))].sort((x, y) => y.share - x.share);
       return {
-        title: beaten ? d.taxes.title(beaten, ALL.length) : d.taxes.none(ALL.length),
+        title: beaten ? d.taxes.title(beaten, TAXED.length) : d.taxes.none(TAXED.length),
         note: d.taxes.note,
         legend: legend(["keep", w.keep], ["tax", w.tax], ["epf", d.world.social]),
-        controls: ["region"],
+        controls: ["taxGroup"],
         scene: (r) =>
           rankScene(
             r,
             rows.map((o) => {
               const all = o.keep + o.tax + o.social;
-              const part = (kind: DotKind, v: number, text: string): Seg => ({ kind, text, value: v / all, show: pct(v / all) });
+              const part = (kind: DotKind, v: number, text: string): Seg => ({ kind, text, value: v / all });
               return {
-                id: o.id, name: d.place[o.id], title: placeTitle(o.id, d), cap: pct(o.share, 0),
+                id: o.id, name: d.place[o.id], cap: pct(o.share, 0),
                 segs: [part("keep", o.keep, w.keep), part("tax", o.tax, w.tax), part("epf", o.social, d.world.social)],
               };
             }),
@@ -421,18 +635,18 @@ export function buildStage(
 
     case "worth": {
       const mine = home(b);
-      const rows: Outcome[] = [mine, ...REGIONS[t.region].map((c) => outcome(c, typicalPay(c, t.level)))].sort((x, y) => y.keep - x.keep);
+      const rows: Outcome[] = [mine, ...taxedMembers(taxGroup(t)).map((c) => outcome(c, typicalPay(c, t.level)))].sort((x, y) => y.keep - x.keep);
       const top = rows[0];
       return {
         title: top.id === "LK" ? d.worth.none : d.worth.title(d.place[top.id], times(top.keep / b.netMonthly)),
         note: d.worth.note,
         legend: legend(["keep", w.keep], ["tax", w.tax], ["epf", d.world.social]),
-        controls: ["region", "level"],
+        controls: ["taxGroup", "level"],
         scene: (r) =>
           rankScene(
             r,
             rows.map((o) => ({
-              id: o.id, name: d.place[o.id], title: placeTitle(o.id, d), cap: formatCompactLKR(Math.round(o.keep / 1000) * 1000),
+              id: o.id, name: d.place[o.id], cap: formatCompactLKR(Math.round(o.keep / 1000) * 1000),
               segs: segs(["keep", o.keep, w.keep], ["tax", o.tax, w.tax], ["epf", o.social, d.world.social]),
             })),
             "LK",
@@ -441,40 +655,10 @@ export function buildStage(
       };
     }
 
-    case "inflation": {
-      const mine = pricesNow("LK");
-      const period = (c: PlaceId) => {
-        const { month, year } = pricesNow(c);
-        return month ? `${d.months[Number(month.slice(5)) - 1]} ${month.slice(0, 4)}` : String(year);
-      };
-      const places: PlaceId[] = ["LK", ...REGIONS[t.region]];
-      const known = priceYears("LK", 0).some((y) => y.forecast);
-      const rows = places.map((c) => ({ id: c, now: pricesNow(c).rate, ahead: pricesAhead(c) })).sort((x, y) => x.now - y.now);
-      const when = period("LK");
-      return {
-        title: d.inflation.title(pct(mine.rate / 100)),
-        note: known ? d.inflation.note(when) : d.inflation.noForecast(when),
-        controls: ["region"],
-        scene: (r) =>
-          rankScene(
-            r,
-            rows.map((o) => ({
-              id: o.id, name: d.place[o.id], title: placeTitle(o.id, d),
-              cap: known ? `${pct(o.now / 100)} \u2192 ${pct(o.ahead / 100)}` : pct(o.now / 100),
-              segs: [{ kind: "tax", value: o.now, text: d.inflation.now, show: `${pct(o.now / 100)} (${period(o.id)})` }],
-            })),
-            "LK",
-            known ? 112 : 52
-          ),
-      };
-    }
-
     case "prices": {
-      const from = 2020;
-      const list = priceYears(t.place, from + 1);
-      const now = today?.getFullYear() ?? list[list.length - 1].year;
-      const cols = [{ year: from, rate: 0, forecast: false, cost: 100 }];
-      for (const y of list) cols.push({ ...y, cost: cols[cols.length - 1].cost * (1 + y.rate / 100) });
+      const cols = priceTrail(t.place);
+      const from = cols[0].year;
+      const now = today?.getFullYear() ?? cols[cols.length - 1].year;
       const current = cols.find((c) => c.year === now) ?? cols[cols.length - 1];
       return {
         title: d.prices.title(d.place[t.place], from, n(current.cost)),
@@ -486,10 +670,11 @@ export function buildStage(
             r,
             cols.map((c) => ({
               id: String(c.year),
+              t: `price:${t.place}:${c.year}`,
               label: r.w < 480 ? `'${String(c.year).slice(2)}` : String(c.year),
               mine: c === current,
               cap: c.year === from ? undefined : pct(c.rate / 100, r.w < 480 ? 0 : 1),
-              segs: [{ kind: c.forecast ? "ghost" : "tax", value: c.cost, text: d.prices.cost, show: `${n(c.cost)}${c.year === from ? "" : `. ${d.prices.rose} ${pct(c.rate / 100)}`}` }],
+              segs: [{ kind: c.forecast ? "ghost" : "tax", value: c.cost, text: "" }],
             }))
           ),
       };
@@ -508,7 +693,7 @@ export function buildStage(
           rankScene(
             r,
             rows.map((o) => ({
-              id: o.id, name: d.place[o.id], title: placeTitle(o.id, d), cap: n(o.total),
+              id: o.id, name: d.place[o.id], cap: n(o.total),
               segs: [
                 { kind: "keep", value: o.points.pay, text: pay.pay },
                 { kind: "epf", value: o.points.tax, text: pay.tax },
@@ -537,16 +722,16 @@ export function buildStage(
         controls: ["place", "offer"],
         scene: (r) =>
           barScene(r, [
-            { id: "here", label: o.here, cap: o.aMonth(n(b.netMonthly)), segs: segs(["keep", b.netMonthly, w.keep], ["tax", b.apitMonthly, w.tax], ["epf", b.employeeEpfMonthly, d.world.social]) },
-            { id: "there", label: o.there, cap: o.aMonth(n(there.keep)), segs: segs(["keep", there.keep, w.keep], ["tax", there.tax, w.tax], ["epf", there.social, d.world.social]) },
-            { id: "bank", label: o.bank, cap: o.aMonth(n(bank)), segs: segs(["keep", bank, w.keep]) },
+            { id: "here", t: "offer:here", label: o.here, cap: o.aMonth(n(b.netMonthly)), segs: segs(["keep", b.netMonthly, w.keep], ["tax", b.apitMonthly, w.tax], ["epf", b.employeeEpfMonthly, d.world.social]) },
+            { id: "there", t: "offer:there", label: o.there, cap: o.aMonth(n(there.keep)), segs: segs(["keep", there.keep, w.keep], ["tax", there.tax, w.tax], ["epf", there.social, d.world.social]) },
+            { id: "bank", t: "offer:bank", label: o.bank, cap: o.aMonth(n(bank)), segs: segs(["keep", bank, w.keep]) },
           ]),
       };
     }
 
     case "year": {
       const y = computeYear(p);
-      const treads = y.blocks.map((k) => ({ amount: k.amount, rate: k.rate, name: d.source[k.source] }));
+      const treads = y.blocks.map((k) => ({ t: `source:${k.source}`, amount: k.amount, rate: k.rate, name: d.source[k.source] }));
       const due = Math.round(y.balance);
       return {
         title: due > 0 ? d.year.due(n(due)) : due < 0 ? d.year.back(n(-due)) : d.year.settled,

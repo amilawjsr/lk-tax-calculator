@@ -1,42 +1,8 @@
-import data from "@/data/world.json";
 import type { SalaryBreakdown } from "@/lib/tax-engine";
-import { COUNTRIES, type CountryId } from "./taxes";
+import { country, taxed, TAXED, WORLD, type CountryId, type PlaceId } from "./places";
 
-export { COUNTRIES, type CountryId };
-export type PlaceId = CountryId | "LK";
-
-interface PlaceData {
-  /** Local money that buys what one US dollar buys in America */
-  ppp: number;
-  /** Average yearly pay before tax, in local money */
-  pay?: number;
-  payYear?: number;
-  /** Consumer prices, % a year, one per year from `WORLD.from` */
-  inflation: number[];
-  /** Years after this one are forecasts */
-  actualTo: number;
-  /** The newest month, against the same month a year before */
-  latest?: { month: string; rate: number };
-}
-
-export const WORLD = data as {
-  ratesOn: string;
-  perUsd: Record<string, number>;
-  pppYear: number;
-  from: number;
-  countries: Record<PlaceId, PlaceData>;
-};
-
-export type Region = "popular" | "europe" | "asia";
-export const REGIONS: Record<Region, CountryId[]> = {
-  popular: ["US", "GB", "AU", "NZ", "CA", "DE", "SG", "JP", "AE"],
-  europe: ["DE", "GB", "IE", "NL", "FR", "ES", "IT", "PT", "AT", "BE", "CH", "SE", "DK", "NO", "FI"],
-  asia: ["SG", "AE", "QA", "JP", "KR", "HK", "AU", "NZ"],
-};
-
-const byId = Object.fromEntries(COUNTRIES.map((c) => [c.id, c])) as Record<CountryId, (typeof COUNTRIES)[number]>;
-export const country = (id: CountryId) => byId[id];
-export const ALL = COUNTRIES.map((c) => c.id);
+export * from "./places";
+export * from "./groups";
 
 /** What a yearly salary turns into somewhere. `gross` is in local money, the rest in rupees a month. */
 export interface Outcome {
@@ -103,9 +69,13 @@ export interface YearPrice {
   forecast: boolean;
 }
 
+/** Every year with a figure, from `from` on */
 export function priceYears(id: PlaceId, from: number): YearPrice[] {
   const c = WORLD.countries[id];
-  return c.inflation.map((rate, i) => ({ year: WORLD.from + i, rate, forecast: WORLD.from + i > c.actualTo })).filter((y) => y.year >= from);
+  return c.inflation.flatMap((rate, i) => {
+    const year = WORLD.from + i;
+    return rate === null || year < from ? [] : [{ year, rate, forecast: year > c.actualTo }];
+  });
 }
 
 /** The newest monthly figure, or the IMF's estimate for this year where that is over nine months old. */
@@ -114,13 +84,39 @@ export function pricesNow(id: PlaceId): { rate: number; month?: string; year?: n
   const count = (date: string) => Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7));
   if (c.latest && count(WORLD.ratesOn) - count(c.latest.month) <= 9) return c.latest;
   const year = Math.min(Number(WORLD.ratesOn.slice(0, 4)), WORLD.from + c.inflation.length - 1);
-  return { rate: c.inflation[year - WORLD.from], year };
+  return { rate: c.inflation[year - WORLD.from] ?? 0, year };
 }
 
 /** Expected yearly price rise from here on: the forecast years if there are any, else today's rate. */
 export function pricesAhead(id: PlaceId): number {
   const next = priceYears(id, WORLD.countries[id].actualTo + 2).filter((y) => y.forecast);
   return next.length ? next.reduce((s, y) => s + y.rate, 0) / next.length : pricesNow(id).rate;
+}
+
+/** What people there earn on average, a month, in rupees that buy the same. All output shared out equally, so pay alone is lower. */
+export const incomeOf = (id: PlaceId) => (WORLD.countries[id].income * WORLD.countries.LK.ppp) / 12;
+
+/** The share of the same buying power you would keep there. Null where we have no tax rules. */
+export function keptShare(id: PlaceId, b: SalaryBreakdown): number | null {
+  if (id === "LK") return b.takeHomeRatio;
+  return taxed(id) ? outcome(id, samePay(id, b.grossMonthly)).share : null;
+}
+
+/** What countries are compared by. More is better for income and take-home, less for prices. */
+export type Measure = "income" | "prices" | "tax";
+export const MEASURES: Measure[] = ["income", "prices", "tax"];
+
+export function measure(id: PlaceId, by: Measure, b: SalaryBreakdown): number | null {
+  if (by === "income") return incomeOf(id);
+  if (by === "prices") return pricesNow(id).rate;
+  return keptShare(id, b);
+}
+
+/** Is `v` better than Sri Lanka's figure (1), worse (-1), or close enough to call the same (0)? */
+export function against(v: number, mine: number, by: Measure): 1 | 0 | -1 {
+  const near = by === "income" ? mine * 0.03 : by === "prices" ? 0.25 : 0.005;
+  if (Math.abs(v - mine) <= near) return 0;
+  return v > mine === (by !== "prices") ? 1 : -1;
 }
 
 export type Priority = "balanced" | "pay" | "tax" | "prices";
@@ -140,7 +136,7 @@ export interface Score extends Outcome {
 /** Best first, with staying home on your own pay as one of the choices. In each contest the best country gets full marks, the worst none. */
 export function rankPlaces(priority: Priority, level: number, mine: Outcome): Score[] {
   const w = WEIGHTS[priority];
-  const all = [mine, ...ALL.map((id) => outcome(id, typicalPay(id, level)))].map((c) => ({ ...c, drift: pricesAhead(c.id) }));
+  const all = [mine, ...TAXED.map((id) => outcome(id, typicalPay(id, level)))].map((c) => ({ ...c, drift: pricesAhead(c.id) }));
   const scale = (list: number[]) => {
     const low = Math.min(...list);
     const range = Math.max(...list) - low || 1;
