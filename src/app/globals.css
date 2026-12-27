@@ -285,7 +285,9 @@ body {
 .controls > :has(.range) {
   flex: 1;
 }
-.controls:has([role="group"]):has(.range) {
+.controls:has([role="group"]):has(.range),
+.controls:has(.pill):has(.range),
+.controls:has([role="group"] ~ [role="group"]) {
   flex-direction: column;
   gap: 0.25rem;
 }
@@ -328,13 +330,31 @@ body {
   overflow-wrap: break-word;
 }
 /* Short screens give the picture the room, and drop the small print */
+/* The longer words leave no room beside the question */
+@media (max-width: 639px) {
+  :lang(si) .onward,
+  :lang(ta) .onward {
+    display: none;
+  }
+}
 @media (max-height: 600px) {
   .note {
     font-size: 0.9rem;
     line-height: 1.25;
   }
-  .words:has(.range, .pill) .note,
-  .hint {
+  .words:has(.range, .pill, [role="group"] ~ [role="group"]) .note,
+  .words:has([role="group"]) li:nth-child(n + 3),
+  .beckon {
+    display: none;
+  }
+}
+@media (max-height: 600px) and (max-width: 639px) {
+  .words:has([role="group"]) ul {
+    margin-top: 0.25rem;
+    column-gap: 0.9rem;
+    font-size: 0.85rem;
+  }
+  .words:has(.pill):has(input[type="text"]) ul {
     display: none;
   }
 }
@@ -349,6 +369,10 @@ body {
   }
   .controls {
     margin-top: 0.5rem;
+  }
+  /* Room for the question above the dock */
+  footer {
+    margin-top: 1rem;
   }
 }
 
@@ -425,7 +449,7 @@ body {
 .icon:hover {
   background: var(--lift);
 }
-/* Five chapters across the top. The open one is wider, and the only one named on a phone */
+/* The chapters across the top. The open one is wider, and the only one named on a phone */
 .chapter {
   flex: 1;
   min-width: 0;
@@ -532,6 +556,22 @@ body {
   from {
     transform: scaleX(0);
   }
+}
+/* The plain explanation of a picture, just above the dock */
+.helper {
+  position: absolute;
+  z-index: 15;
+  left: 50%;
+  bottom: calc(100% + 1.9rem);
+  width: min(34rem, calc(100vw - 2rem));
+  padding: 1rem 1.25rem;
+  border-radius: 1.25rem;
+  background: var(--ink);
+  color: var(--ground);
+  font-size: 1.125rem;
+  line-height: 1.45;
+  translate: -50% 0;
+  animation: settle 0.35s var(--ease-out-soft) both;
 }
 .beckon {
   animation: beckon 2.4s ease-in-out infinite;

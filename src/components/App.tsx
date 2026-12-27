@@ -1,19 +1,19 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, LayoutGrid, Palette, Play, Plus, RotateCcw, SlidersHorizontal, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, CircleHelp, LayoutGrid, Palette, Play, Plus, RotateCcw, SlidersHorizontal, X } from "lucide-react";
 import { formatNumber, formatShortPercent as pct } from "@/lib/formatters";
 import { DEFAULT_PROFILE, grossForNet, grossOf, salaryOf, withGross, type Profile } from "@/lib/profile";
 import { decodeProfile, encodeProfile } from "@/lib/share";
 import { DetailsSheet, type DetailsTab } from "./DetailsSheet";
 import { LANGUAGES, type Dict, type Lang } from "@/lib/i18n";
-import { country, type PlaceId } from "@/lib/world";
+import { country, MEASURES, taxed, type GroupId, type PlaceId } from "@/lib/world";
 import { Logo } from "./Logo";
 import { THEMES, useCount, useLang, useRect, useTheme, useToday } from "./hooks";
 import { DotField } from "./stage/DotField";
 import type { Hot, SceneLabel } from "./stage/scenes";
-import { Flag, PlacePicker } from "./Place";
-import { buildStage, DEFAULT_TUNING, offerOf, offerPlace, PARTS, stageIds, type StageId, type Tuning } from "./stages";
+import { Flag, GroupPicker, PlacePicker } from "./Place";
+import { buildStage, DEFAULT_TUNING, offerOf, offerPlace, PARTS, rival, stageIds, taxGroup, taxGroups, type StageId, type Tuning } from "./stages";
 import { Choice, MoneyInput, Num, Rich, SalarySlider, Slider, Swatch } from "./ui";
 
 /** Seconds each stage stays up while the story plays by itself. Payday needs time to pour. */
@@ -34,6 +34,8 @@ export function App() {
   const [map, setMap] = useState(false);
   const [tip, setTip] = useState<{ hot: Hot; x: number; y: number } | null>(null);
   const [moved, setMoved] = useState(false);
+  /** Whether the plain explanation of this stage is open */
+  const [help, setHelp] = useState(false);
   const { ref: slot, rect } = useRect<HTMLDivElement>();
   const today = useToday();
   const { lang, setLang, d } = useLang();
@@ -62,6 +64,7 @@ export function App() {
     (i: number) => {
       const next = Math.min(ids.length - 1, Math.max(0, i));
       setTip(null);
+      setHelp(false);
       setMoved(true);
       setAt({ id: ids[next], forward: next >= index });
     },
@@ -163,6 +166,9 @@ export function App() {
       return goTo(index + (d < 0 ? 1 : -1));
     }
     if (Math.hypot(dx, dy) > 12) return;
+    if (help) return setHelp(false);
+    const go = hotAt(e.clientX, e.clientY)?.go;
+    if (go) return openPlace(go);
     goTo(index + (e.clientX < window.innerWidth * 0.25 ? -1 : 1));
   };
   const onPointerCancel = () => {
@@ -172,11 +178,16 @@ export function App() {
   };
 
   const tune = (patch: Partial<Tuning>) => setTuning((t) => ({ ...t, ...patch }));
-  /** A country in a ranking opens its own page: its price history, or an offer from there */
+  /** A country opens its own page: its prices from the pair, an offer from the pay stages, or the pair with Sri Lanka */
   const openPlace = (place: PlaceId) => {
-    if (place === "LK" && id !== "inflation") return;
+    const to: StageId = id === "versus" ? "prices" : ["globe", "groups", "members"].includes(id) ? "versus" : "offer";
+    if (to !== "prices" && (place === "LK" || (to === "offer" && !taxed(place)))) return;
     tune({ place, offer: null });
-    goTo(ids.indexOf(id === "inflation" ? "prices" : "offer"));
+    goTo(ids.indexOf(to));
+  };
+  const openGroup = (group: GroupId) => {
+    tune({ group });
+    goTo(ids.indexOf("members"));
   };
   const link = () => `${window.location.origin}${window.location.pathname}#${encodeProfile(profile)}`;
 
@@ -279,10 +290,27 @@ export function App() {
                       <Slider key={c} label={d.ui.prices} min={0} max={20} step={0.1} value={tuning.longPrices * 100}
                         display={pct(tuning.longPrices)} onChange={(v) => tune({ longPrices: v / 100 })} />
                     );
-                  if (c === "region")
+                  if (c === "group")
+                    return <GroupPicker key={c} d={d} value={tuning.group} onChange={(group) => tune({ group })} />;
+                  if (c === "taxGroup")
+                    return <GroupPicker key={c} d={d} only={taxGroups} value={taxGroup(tuning)} onChange={(group) => tune({ group })} />;
+                  if (c === "measure")
                     return (
-                      <Choice key={c} label={d.world.region} value={tuning.region} onChange={(region) => tune({ region })}
-                        options={(["popular", "europe", "asia"] as const).map((r) => ({ id: r, text: d.world.regions[r] }))} />
+                      <Choice key={c} label={d.world.by} value={tuning.measure} onChange={(measure) => tune({ measure })}
+                        options={MEASURES.map((m) => ({ id: m, text: d.world.measures[m] }))} />
+                    );
+                  if (c === "sort")
+                    return (
+                      <Choice key={c} label={d.world.sort} value={tuning.sort} onChange={(sort) => tune({ sort })}
+                        options={(["regions", "peers"] as const).map((m) => ({ id: m, text: d.world.sorts[m] }))} />
+                    );
+                  if (c === "rival")
+                    return (
+                      <PlacePicker key={c} d={d} value={rival(tuning)}
+                        onChange={(place) => {
+                          tune({ place, offer: null });
+                          if (id !== "versus") goTo(ids.indexOf("versus"));
+                        }} />
                     );
                   if (c === "priority")
                     return (
@@ -296,7 +324,7 @@ export function App() {
                     );
                   if (c === "place")
                     return (
-                      <PlacePicker key={c} d={d} home={id === "prices"} value={id === "prices" ? tuning.place : offerPlace(tuning)}
+                      <PlacePicker key={c} d={d} home={id === "prices"} taxedOnly={id === "offer"} value={id === "prices" ? tuning.place : offerPlace(tuning)}
                         onChange={(place) => tune({ place, offer: null })} />
                     );
                   if (c === "offer")
@@ -347,7 +375,7 @@ export function App() {
         {scene && (
           <div className="pointer-events-none absolute inset-0 overflow-hidden">
             {scene.labels.map((l) => (
-              <Label key={`${id}-${take}-${l.id}`} label={l} onPlace={openPlace} />
+              <Label key={`${id}-${take}-${l.id}`} label={l} onPlace={openPlace} onGroup={openGroup} />
             ))}
             {bubbles.map((b) => {
               const move = stage.moves?.find((m) => m.id === b.id);
@@ -372,11 +400,21 @@ export function App() {
         {tip && <Tip {...tip} />}
 
         <footer className="relative z-10 px-3 pb-3 sm:px-8 sm:pb-6">
-          {(!moved || playing) && (
-            <p className="beckon hint pointer-events-none absolute inset-x-0 -top-6 text-center text-[0.95rem]">
-              {playing ? d.ui.playing : d.ui.tap}
-            </p>
+          {help && (
+            <div role="status" className="helper">
+              {d.help[id]}
+            </div>
           )}
+          <div className="hint pointer-events-none absolute inset-x-0 -top-7 flex items-center justify-center gap-4 text-[0.95rem]">
+            {(!moved || playing) && <p className={`beckon ${playing ? "" : "onward"}`}>{playing ? d.ui.playing : d.ui.tap}</p>}
+            {!playing && (
+              <button type="button" aria-expanded={help} onClick={() => setHelp(!help)}
+                className="pointer-events-auto relative flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-soft after:absolute after:-inset-x-3 after:-inset-y-2.5 hover:text-ink">
+                <CircleHelp aria-hidden className="h-4 w-4" strokeWidth={1.75} />
+                {d.help.ask}
+              </button>
+            )}
+          </div>
           <div data-hold className="px-2 sm:hidden">
             <SalarySlider label={d.ui.income} display={d.ui.aMonth} gross={grossOf(profile)} onChange={(v) => setProfile(withGross(profile, v))} />
           </div>
@@ -420,7 +458,7 @@ export function App() {
   );
 }
 
-function Label({ label: l, onPlace }: { label: SceneLabel; onPlace: (place: PlaceId) => void }) {
+function Label({ label: l, onPlace, onGroup }: { label: SceneLabel; onPlace: (place: PlaceId) => void; onGroup: (group: GroupId) => void }) {
   const shift = l.align === "right" ? "-100%" : l.align === "left" ? "0" : "-50%";
   if (l.count) {
     return (
@@ -439,16 +477,16 @@ function Label({ label: l, onPlace }: { label: SceneLabel; onPlace: (place: Plac
       </div>
     );
   }
-  const { flag } = l;
-  if (flag) {
+  const { flag, group } = l;
+  if (flag || group) {
     return (
       <button
         type="button"
-        onClick={() => onPlace(flag)}
+        onClick={() => (group ? onGroup(group) : flag && onPlace(flag))}
         className="stage-label group pointer-events-auto absolute -my-1 cursor-pointer whitespace-nowrap py-1 text-[0.9rem] leading-tight sm:text-base [:lang(si)_&]:leading-[1.18]"
         style={{ left: l.x, top: l.y }}
       >
-        <Flag id={flag} className="mr-2 h-3 w-[18px] align-[-1px]" />
+        {flag && <Flag id={flag} className="mr-2 h-3 w-[18px] align-[-1px]" />}
         <span className={`underline decoration-line underline-offset-4 group-hover:decoration-ink ${l.strong ? "font-medium" : "text-soft group-hover:text-ink"}`}>{l.text}</span>
       </button>
     );
@@ -647,7 +685,7 @@ function StageMap({
         <button type="button" onClick={onClose} aria-label={d.ui.close} className="-mr-3 grid h-11 w-11 cursor-pointer place-items-center self-end">
           <X className="h-6 w-6" strokeWidth={1.5} />
         </button>
-        <div className="my-auto grid gap-x-12 gap-y-8 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+        <div className="my-auto grid gap-x-12 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
           {PARTS.map((part, k) => (
             <section key={k}>
               <h2 className="mb-2 border-b border-line pb-2 text-soft">{d.groups[k]}</h2>

@@ -1,10 +1,10 @@
 # LK Tax
 
-See where a Sri Lankan salary goes, rupee by rupee: income tax (APIT), EPF, ETF, what a raise is really worth, what Budget 2027 would change, how 25 other countries would tax the same pay, and what to do about it. Everything runs in the browser, in English, Sinhala and Tamil.
+See where a Sri Lankan salary goes, rupee by rupee: income tax (APIT), EPF, ETF, what a raise is really worth, what Budget 2027 would change, how Sri Lanka compares with 194 other countries, how 48 of them would tax the same pay, and what to do about it. Everything runs in the browser, in English, Sinhala and Tamil.
 
 ## How it works
 
-One screen at a time, with no page scroll. Tap anywhere to go on, tap the left edge to go back, or swipe, use the arrow keys, or flick the wheel. The five chapters at the top and the grid button jump to any stage. Hover over a chart, or press and hold on a phone, for exact figures.
+One screen at a time, with no page scroll. Tap anywhere to go on, tap the left edge to go back, or swipe, use the arrow keys, or flick the wheel. The six chapters at the top and the grid button jump to any stage. **What does this show?** explains each picture in a sentence or two. Hover over a chart, or press and hold on a phone, for exact figures.
 
 **Play my story** on the first screen runs through every stage by itself. A tap stops it.
 
@@ -27,10 +27,13 @@ You can edit both ends of the dock: type what you earn, or type what you want to
 | Ten years | Will my pay buy more or less? |
 | Retirement | What could EPF and ETF grow to? Assumes 9% a year from a zero balance |
 | Living costs | When in the month is my life paid for? |
+| World map | Which countries do better than Sri Lanka on income, price rises or tax? Tap one to compare it |
+| Groups | How does Sri Lanka compare with each part of the world, or with countries like it? |
+| Inside a group | Who does better and who does worse, one country at a time? |
+| Side by side | Sri Lanka against any one country |
+| Price history | What did 100 in 2020 become, and what will it be by 2031? |
 | Tax by country | How much would each country take from the same buying power? |
 | What pay buys | What does average pay there buy, in Sri Lankan rupees? Slide it up for a better-paid job |
-| Prices around the world | How fast are prices rising now, and what does the IMF expect? |
-| Price history | What did 100 in 2020 become, and what will it be by 2031? |
 | Best country | Which country fits, by pay, tax and prices? Pick what matters most |
 | Check an offer | Is this offer better than my pay here, and what is the least to ask for? |
 | All your income | Bonus, rent, interest, freelance, foreign work, dividends, gains, reliefs, and what is left to pay |
@@ -56,13 +59,21 @@ You can edit both ends of the dock: type what you earn, or type what you want to
 
 ### Other countries
 
-`src/lib/world/taxes.ts` has the 2026 rules for one employee with no children. Tests hold 20 of the countries to within 3 points of the OECD's published 2025 rates at three pay levels (Switzerland within 4, because the work pension is counted here).
+`src/lib/world/taxes.ts` has the 2026 rules for one employee with no children. Tests hold 24 of the countries to within 3 points of the OECD's published 2025 rates at three pay levels (Switzerland and Poland within 4, because a funded pension is counted here). Most of the others follow the PwC Worldwide Tax Summaries.
+
+**Every country** has income, prices and forecasts: the 195 economies with IMF figures. Cuba, North Korea, Syria, Eritrea, Monaco and the Vatican have none. **Tax** covers the 48 countries whose rules and average pay both have a source. The rest are shown as not known.
+
+Groups are parts of the world, or peers of Sri Lanka: similar income (0.75 to 1.33 times Sri Lanka's), where Sri Lankans go to work, export rivals, debt crises since 2020, and popular moves. The lists are in `src/lib/world/groups.ts` and are our own choice. A group's figure is its middle country. "About the same" means too close to call.
 
 | Figure | Source |
 | --- | --- |
-| Yearly prices, forecasts to 2031, buying power | IMF World Economic Outlook |
+| Yearly prices, forecasts to 2031, buying power, income per person (GDP per person) | IMF World Economic Outlook |
 | Latest month of prices | IMF consumer price data. Sri Lanka, November 2026: the Central Bank's CCPI figure, entered by hand |
-| Average pay | OECD Taxing Wages 2026 for 21 countries |
+| Average pay | OECD Taxing Wages 2026 for its members |
+| Average pay in Vietnam, India, Pakistan, Bangladesh, Maldives, Thailand, Indonesia, Philippines, Cambodia, Nigeria, Egypt, Brazil, Cyprus, Romania | ILO average monthly earnings, 2024 or 2025. Household surveys count informal work, so office pay is often higher |
+| Average pay in China, Malaysia, South Africa, Kenya, Saudi Arabia | National statistics offices, 2025 or 2026. China covers urban non-private employers, South Africa formal jobs |
+| Map | Natural Earth, public domain, drawn as dots |
+| Flags | `country-flag-icons` |
 | Pay in Singapore and Hong Kong | Official medians, S$6,021 (2026, with employer CPF) and HK$21,200 (2025) a month |
 | Pay in Qatar | Official average, QAR 12,303 a month (Q4 2025) |
 | Pay in Dubai | An unofficial estimate, AED 15,234 a month. Many workers earn far less |
@@ -70,8 +81,8 @@ You can edit both ends of the dock: type what you earn, or type what you want to
 
 `npm run data` refreshes `src/data/world.json`. It runs before each deploy and once a day. A source that fails keeps its last good figures.
 
-- **Local taxes** are for Texas, England, Ontario, Zurich, Madrid and Milan. US states that tax income take several points more.
-- **New arrivals:** Singapore is worked out for a foreigner on a work pass, who pays no CPF. Special schemes for newcomers, such as the Dutch 30% ruling, are left out.
+- **Local taxes** are for Texas, England, Ontario, Zurich, Madrid, Milan and Shanghai. US states that tax income take several points more.
+- **New arrivals:** Singapore is worked out for a foreigner on a work pass, who pays no CPF. Vietnam, Malaysia, the Philippines and Saudi Arabia also use the rules for foreign workers. Special schemes for newcomers, such as the Dutch 30% ruling, are left out.
 - **Best country** scores pay, tax and expected prices, each from the worst country to the best. Visas, housing, health care and schools are not counted.
 
 ### Assumptions to know about
@@ -87,7 +98,7 @@ You can edit both ends of the dock: type what you earn, or type what you want to
 - `src/lib/tax-regimes.ts` holds every rate. Change the law here.
 - `src/lib/tax-engine.ts` is the monthly salary engine.
 - `src/lib/profile.ts` covers the full year, planning and projections.
-- `src/lib/world/` holds the other countries' taxes and the comparisons.
+- `src/lib/world/` holds the other countries' taxes (`taxes.ts`), the groups (`groups.ts`) and the comparisons. Names and regions are in `src/data/places.json`, the map in `src/data/map.json`.
 - `src/lib/moves.ts` ranks the actions.
 - `src/components/stages.ts` picks the words and picture for each stage.
 - `src/lib/i18n/` holds every word. `en.ts` sets the shape, so a line missing from `si.ts` or `ta.ts` fails the build.

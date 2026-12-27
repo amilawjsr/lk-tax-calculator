@@ -1,7 +1,7 @@
 import { formatNumber, formatShortPercent } from "@/lib/formatters";
 import type { Dict } from "@/lib/i18n";
 import type { SalaryBreakdown } from "@/lib/tax-engine";
-import type { PlaceId } from "@/lib/world";
+import type { GroupId, PlaceId } from "@/lib/world";
 
 /** What a dot is. The canvas maps each to a theme colour. */
 export type DotKind = "tax" | "epf" | "other" | "keep" | "boss" | "ink" | "ghost";
@@ -56,6 +56,8 @@ export interface SceneLabel {
   size?: number;
   strong?: boolean;
   flag?: PlaceId;
+  /** Opens this group of countries */
+  group?: GroupId;
 }
 
 export interface Hot {
@@ -67,6 +69,8 @@ export interface Hot {
   /** Shown while the pointer rests here */
   title: string;
   lines: Array<{ kind: DotKind; text: string }>;
+  /** A tap here opens this country instead of turning the page */
+  go?: PlaceId;
 }
 
 export interface Scene {
@@ -621,7 +625,9 @@ function textWidth(text: string): number {
 }
 
 export interface Row {
-  id: PlaceId;
+  /** A country, or a group of them when `group` is set */
+  id: string;
+  group?: GroupId;
   name: string;
   /** Fuller name, for the pop-up */
   title?: string;
@@ -633,15 +639,24 @@ export interface Row {
  * Countries ranked in rows, best at the top. Where the screen is too short for all of them,
  * it keeps the top ones and always `mine`, each still numbered with its true place.
  */
-export function rankScene(rect: Rect, all: Row[], mine: PlaceId, capW: number, most = 99): Scene {
+export function rankScene(rect: Rect, all: Row[], mine: PlaceId, capW: number, most = 99, around = false): Scene {
   const fit = Math.max(3, Math.min(most, Math.floor(rect.h / 21)));
   const ranked = all.map((row, i) => ({ ...row, place: i + 1 }));
   const at = ranked.findIndex((r) => r.id === mine);
-  const rows = at >= fit ? [...ranked.slice(0, fit - 1), ranked[at]] : ranked.slice(0, fit);
+  let rows = at >= fit ? [...ranked.slice(0, fit - 1), ranked[at]] : ranked.slice(0, fit);
+  if (around && ranked.length > fit) {
+    // Too many to show: keep the top, the bottom, and the ones just above and below `mine`
+    const last = ranked.length - 1;
+    const wanted = new Set([at, 0, last]);
+    for (let k = 1; wanted.size < fit; k++) {
+      for (const i of [at - k, at + k, k, last - k]) if (i >= 0 && i <= last && wanted.size < fit) wanted.add(i);
+    }
+    rows = ranked.filter((_, i) => wanted.has(i));
+  }
   const slot = Math.min(rect.h / rows.length, 52);
   const top = rect.y + (rect.h - slot * rows.length) / 2;
-  const nameW = Math.min(rect.w * 0.55, 66 + Math.max(...rows.map((r) => textWidth(r.name))));
-  const barW = Math.max(60, rect.w - nameW - capW);
+  const nameW = Math.min(rect.w * 0.63, 66 + Math.max(...rows.map((r) => textWidth(r.name))));
+  const barW = Math.max(48, rect.w - nameW - capW);
   const totals = rows.map((r) => r.segs.reduce((s, x) => s + Math.max(0, x.value), 0));
   const max = Math.max(...totals, 1e-9);
   const thick = Math.min(slot * 0.62, 26);
@@ -669,7 +684,7 @@ export function rankScene(rect: Rect, all: Row[], mine: PlaceId, capW: number, m
     });
     const strong = row.id === mine;
     labels.push({ id: `p${row.id}`, x: rect.x + 20, y: mid - 11, align: "right", text: String(row.place), strong });
-    labels.push({ id: `l${row.id}`, x: rect.x + 27, y: mid - 11, align: "left", text: row.name, flag: row.id, strong });
+    labels.push({ id: `l${row.id}`, x: rect.x + 27, y: mid - 11, align: "left", text: row.name, ...(row.group ? { group: row.group } : { flag: row.id as PlaceId }), strong });
     labels.push({ id: `c${row.id}`, x: rect.x + rect.w, y: mid - 11, align: "right", text: row.cap, strong });
     hot.push({
       id: row.id, x: rect.x, y: mid - slot / 2, w: rect.w, h: slot,
@@ -845,4 +860,92 @@ export function wheelScene(rect: Rect, dates: WheelDate[]): Scene {
     }
   }
   return scene(dots, { labels });
+}
+
+/** The dots of the world map: columns, rows, and for each country a flat list of column, row, column, row */
+export interface WorldMap {
+  cols: number;
+  rows: number;
+  dots: Record<string, number[]>;
+}
+
+export interface MapPlace {
+  kind: DotKind;
+  title: string;
+  lines: string[];
+}
+
+/** The world in dots. `mine` is drawn large and named, and every other known country opens with a tap. */
+export function mapScene(rect: Rect, map: WorldMap, places: Partial<Record<string, MapPlace>>, mine: PlaceId, name: string): Scene {
+  const across = Math.min(rect.w / map.cols, (rect.h - 24) / map.rows);
+  // A tall screen has room to spare, so the rows open up a little
+  const down = Math.min((rect.h - 24) / map.rows, across * 1.3);
+  const left = rect.x + (rect.w - across * map.cols) / 2;
+  const top = rect.y + (rect.h - down * map.rows) / 2;
+  const dots: DotTarget[] = [];
+  const labels: SceneLabel[] = [];
+  const hot: Hot[] = [];
+  for (const [id, cells] of Object.entries(map.dots)) {
+    const place = places[id];
+    for (let i = 0; i < cells.length; i += 2) {
+      const x = left + (cells[i] + 0.5) * across;
+      const y = top + (cells[i + 1] + 0.5) * down;
+      const own = id === mine;
+      dots.push({ at: "spot", x, y, r: own ? Math.max(across * 0.95, 5) : across * (place ? 0.43 : 0.24), kind: place?.kind ?? "ghost" });
+      if (own) labels.push({ id: "mine", x, y: y + Math.max(across, 5) + 3, text: name, strong: true });
+      if (place) {
+        hot.push({
+          id: `${id}${i}`, x: x - across / 2, y: y - down / 2, w: across, h: down, title: place.title,
+          lines: place.lines.map((text) => ({ kind: place.kind, text })),
+          go: own ? undefined : (id as PlaceId),
+        });
+      }
+    }
+  }
+  return scene(dots, { labels, hot });
+}
+
+export interface Duel {
+  id: string;
+  title: string;
+  sides: Array<{ id: PlaceId; name: string; value: number; cap: string; kind: DotKind }>;
+}
+
+/** One question at a time, two bars under each. Every pair has its own scale. */
+export function duelScene(rect: Rect, all: Duel[], capW: number): Scene {
+  const duels = all.slice(0, Math.max(2, Math.floor(rect.h / 50)));
+  const slot = Math.min(rect.h / duels.length, 130);
+  const top = rect.y + (rect.h - slot * duels.length) / 2;
+  const nameW = Math.min(rect.w * 0.42, 38 + Math.max(...duels[0].sides.map((s) => textWidth(s.name))));
+  const barW = Math.max(60, rect.w - nameW - capW);
+  const line = Math.min((slot - 26) / 2, 38);
+  const thick = Math.min(line * 0.66, 20);
+  const area = duels.reduce((sum, q) => sum + q.sides.reduce((s, x) => s + Math.max(0, x.value) / Math.max(...q.sides.map((y) => y.value), 1e-9), 0) * barW * thick, 0);
+  const deep = Math.max(1, Math.round(thick / Math.sqrt(area / DOTS)));
+  const pitch = thick / deep;
+  const dots: DotTarget[] = [];
+  const labels: SceneLabel[] = [];
+  const hot: Hot[] = [];
+  duels.forEach((q, i) => {
+    const y0 = top + i * slot;
+    const max = Math.max(...q.sides.map((s) => s.value), 1e-9);
+    labels.push({ id: `t${q.id}`, x: rect.x, y: y0, align: "left", text: q.title });
+    q.sides.forEach((s, j) => {
+      const mid = y0 + 22 + (j + 0.5) * line;
+      const n = Math.max(1, Math.round((Math.max(0, s.value) / max) * (barW / pitch))) * deep;
+      for (let k = 0; k < n; k++) {
+        dots.push({
+          at: "spot",
+          x: rect.x + nameW + (Math.floor(k / deep) + 0.5) * pitch,
+          y: mid - thick / 2 + ((k % deep) + 0.5) * pitch,
+          r: pitch * 0.41,
+          kind: s.kind,
+        });
+      }
+      labels.push({ id: `n${q.id}${j}`, x: rect.x, y: mid - 11, align: "left", text: s.name, flag: s.id, strong: true });
+      labels.push({ id: `c${q.id}${j}`, x: rect.x + rect.w, y: mid - 11, align: "right", text: s.cap, strong: true });
+    });
+    hot.push({ id: q.id, x: rect.x, y: y0, w: rect.w, h: slot, title: q.title, lines: q.sides.map((s) => ({ kind: s.kind, text: `${s.name} ${s.cap}` })) });
+  });
+  return scene(dots, { labels, hot });
 }

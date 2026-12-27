@@ -45,7 +45,10 @@ export const en = {
     living: "Living costs",
     taxes: "Tax by country",
     worth: "What pay buys",
-    inflation: "Prices around the world",
+    globe: "World map",
+    groups: "Groups of countries",
+    members: "Country by country",
+    versus: "Side by side",
     prices: "Price history",
     best: "Best country",
     offer: "Check an offer",
@@ -188,15 +191,32 @@ export const en = {
     return: "Return due",
   },
 
-  place: {
-    LK: "Sri Lanka", US: "USA", GB: "UK", AU: "Australia", NZ: "New Zealand", CA: "Canada", SG: "Singapore", AE: "Dubai", QA: "Qatar",
-    JP: "Japan", KR: "South Korea", HK: "Hong Kong", DE: "Germany", CH: "Switzerland", IE: "Ireland", NL: "Netherlands", FR: "France",
-    ES: "Spain", IT: "Italy", PT: "Portugal", AT: "Austria", BE: "Belgium", SE: "Sweden", DK: "Denmark", NO: "Norway", FI: "Finland",
-  },
-  where: { US: "Texas", GB: "England", CA: "Ontario", CH: "Zurich", ES: "Madrid", IT: "Milan" },
+  where: { US: "Texas", GB: "England", CA: "Ontario", CH: "Zurich", ES: "Madrid", IT: "Milan", CN: "Shanghai" },
   world: {
-    region: "Which countries",
-    regions: { popular: "Popular", europe: "Europe", asia: "Asia Pacific" },
+    group: "Which countries",
+    groups: {
+      south: "South Asia", southeast: "Southeast Asia", eastasia: "East Asia", central: "Central Asia", mideast: "Middle East", africa: "Africa",
+      west: "Western Europe", east: "Eastern Europe", north: "US and Canada", latin: "Latin America", oceania: "Pacific",
+      income: "Similar income", jobs: "Where we work", rivals: "Export rivals", crisis: "Debt crisis", popular: "Popular moves",
+    },
+    /** What puts a country in each peer group */
+    about: {
+      income: "Countries about as rich as Sri Lanka, per person",
+      jobs: "Countries where many Sri Lankans go to work",
+      rivals: "Countries that sell the same things: clothes, tea and rubber goods",
+      crisis: "Countries that also could not pay foreign debt on time since 2020",
+      popular: "Countries people often think of moving to",
+    },
+    sort: "Group by",
+    sorts: { regions: "Part of the world", peers: "Like Sri Lanka" },
+    by: "Compare",
+    measures: { income: "Income", prices: "Price rises", tax: "Tax" },
+    better: "Better than Sri Lanka",
+    worse: "Worse",
+    same: "About the same",
+    unknown: "Not known",
+    find: "Find a country",
+    notFound: "No country by that name",
     priority: "What matters most to you",
     priorities: { balanced: "Balanced", pay: "Most pay", tax: "Low tax", prices: "Prices" },
     level: "Pay against the average there",
@@ -215,12 +235,30 @@ export const en = {
     none: "No average pay here buys more than *yours*",
     note: "Take-home a month, as rupees at Sri Lankan prices",
   },
-  inflation: {
-    title: (rate: string) => `Prices in Sri Lanka rose *${rate}* in a year`,
-    note: (when: string) => `Up to ${when}. After the arrow, the IMF's yearly forecast to 2031`,
-    noForecast: (when: string) => `Up to ${when}, or the newest figure each country has`,
-    now: "Rise in a year",
-    ahead: "Forecast",
+  globe: {
+    income: (n: number, all: number) => `*${n}\u00a0of\u00a0${all} countries* earn more than Sri Lanka`,
+    prices: (n: number, all: number) => `Prices rise more slowly in *${n}\u00a0of\u00a0${all} countries* than in Sri Lanka`,
+    tax: (n: number, all: number) => `*${n}\u00a0of\u00a0${all} countries* would let you keep more of your pay`,
+    tap: "Tap a country to compare it",
+    notes: {
+      income: "Income per person a month, in rupees that buy the same everywhere",
+      prices: "How much prices rose in the past year",
+      tax: "How much you would keep of the same pay",
+    },
+  },
+  clusters: {
+    income: (n: number, all: number) => `Sri Lanka earns more than *${n}\u00a0of\u00a0${all} groups*`,
+    prices: (n: number, all: number) => `Prices rise more slowly here than in *${n}\u00a0of\u00a0${all} groups*`,
+    tax: (n: number, all: number) => `You keep more here than in *${n}\u00a0of\u00a0${all} groups*`,
+    note: "The middle country of each group. Tap a group to see inside",
+  },
+  versus: {
+    title: (name: string, n: number, all: number) => `${name} does better than Sri Lanka on *${n}\u00a0of\u00a0${all}*`,
+    none: (name: string) => `Sri Lanka does *as well or better* than ${name} on everything here`,
+    income: "Income per person, a month",
+    tax: "What you keep of the same pay",
+    now: "Price rise in the past year",
+    ahead: "Expected price rise, a year",
   },
   prices: {
     title: (name: string, was: number, now: string) => `${name}: what cost 100 in ${was} now costs *${now}*`,
@@ -249,6 +287,35 @@ export const en = {
     aMonth: (v: string) => `${v} a month`,
   },
 
+  /** One plain sentence or two for each stage, for someone seeing it for the first time */
+  help: {
+    ask: "What does this show?",
+    payday: "Your monthly pay falls into jars. The big jar is the money that reaches you. The others are tax and retirement savings.",
+    map: "Follow the lines from left to right. They start with everything your work earns and end where each rupee goes.",
+    bands: "Each step is a slice of your pay. Higher steps are taxed more. Only the money on a step pays that step's rate.",
+    clock: "Think of one working day. The coloured part at the start is the time you work just to pay tax and EPF.",
+    days: "Each dot is a day of the year. Coloured days pay your tax and EPF. After them, you work for yourself.",
+    next: "If you earned 100 rupees more, these 100 dots show who would get them.",
+    ladder: "Each column is a bigger or smaller salary. The coloured parts show how the tax share grows as pay grows.",
+    raise: "Each column is a raise. Part of it goes to tax, and part only covers higher prices. What is left is your real gain.",
+    contract: "The same company budget, paid to you in three ways. Compare how much reaches your hand each month.",
+    budget: "Your tax today, next to your tax if the Budget 2027 plan becomes law.",
+    decade: "Your pay over ten years. The bright part is what it would buy at today's prices. The faded part is lost to rising prices.",
+    pot: "Your EPF and ETF savings each year. One part is money paid in. The other is interest earned on it.",
+    living: "Each block is a day of the month. Filled days are paid for by living costs. The rest is what you can save.",
+    globe: "Each group of dots is a country. The colour says if it does better or worse than Sri Lanka. Sri Lanka is the large dot.",
+    groups: "Countries are put into groups. A longer bar is a bigger number. The colour says if the group does better or worse than Sri Lanka.",
+    members: "Every country in one group, best at the top. Sri Lanka is always shown, so you can see where it stands.",
+    versus: "Two countries, one question at a time. The bright bar is the better one.",
+    prices: "Something that cost 100 in 2020 costs this much in each later year. Faded columns are a forecast.",
+    taxes: "The same buying power, taxed by each country's rules. A longer bright part means you keep more.",
+    worth: "Average pay in each country, after tax, changed into what it would buy in Sri Lanka.",
+    best: "Each country gets points out of 100 for pay, tax and steady prices. You choose what matters most.",
+    offer: "Your pay now, next to a job offer abroad. The middle bar is how it feels living there. The last is its value if you sent it all home.",
+    year: "All your income for the year, stacked in steps. Higher steps are taxed more.",
+    moves: "Each bubble is something you can do. A bigger bubble is worth more money. Tap one to see how.",
+    dates: "The tax dates ahead of you, nearest first.",
+  },
   ui: {
     earn: "Earn",
     keep: "Keep",
@@ -281,7 +348,7 @@ export const en = {
     rules2027: "Budget 2027",
     advice: "Estimates to plan with, not tax advice. Check with the Inland Revenue Department before you act.",
   },
-  groups: ["Your pay", "Earning more", "What comes next", "The world", "Take action"],
+  groups: ["Your pay", "Earning more", "What comes next", "The world", "Moving abroad", "Take action"],
 
   sheet: {
     how: "How to enter pay",
@@ -371,4 +438,4 @@ export const en = {
   },
 };
 
-export type Dict = typeof en;
+export type Words = typeof en;

@@ -4,7 +4,8 @@
  * One person, no children, aged about 35, new to the country and paid a salary.
  * `tax` is income tax at every level of government. `social` is what comes off
  * pay for pensions, health and unemployment cover. All amounts are yearly, in
- * local money. Figures that vary by town use the place named in `where`.
+ * local money. Figures that vary by town use the place named in `where`. A country
+ * is listed only when both its rules and its average pay have a source.
  */
 
 export interface Cut {
@@ -293,6 +294,134 @@ const hk = (g: number): Cut => {
   return { tax: Math.min(steps, bands(net, [[5_000_000, 0.15], [INF, 0.16]])), social };
 };
 
+const vn = (g: number): Cut => {
+  // The cap is 20 times the reference wage, which rose on 1 July 2026. Newcomers pay no unemployment insurance
+  const social = upTo(g, 584_400_000) * 0.095;
+  return { tax: bands(over(g, 186_000_000 + social), [[120e6, 0.05], [360e6, 0.1], [720e6, 0.2], [1_200e6, 0.3], [INF, 0.35]]), social };
+};
+
+const ind = (g: number): Cut => {
+  const income = over(g, 75_000);
+  const full = bands(income, [[400_000, 0], [800_000, 0.05], [1_200_000, 0.1], [1_600_000, 0.15], [2_000_000, 0.2], [2_400_000, 0.25], [INF, 0.3]]);
+  const social = g * 0.12;
+  // Nothing up to 1,200,000, and never more than what is earned above it
+  const tax = Math.min(full, over(income, 1_200_000));
+  const extra = income > 20_000_000 ? 0.25 : income > 10_000_000 ? 0.15 : income > 5_000_000 ? 0.1 : 0;
+  return { tax: tax * (1 + extra) * 1.04, social };
+};
+
+const pk = (g: number): Cut => ({
+  tax: bands(g, [[600_000, 0], [1_200_000, 0.01], [2_200_000, 0.11], [3_200_000, 0.2], [4_100_000, 0.25], [5_600_000, 0.29], [7_000_000, 0.32], [INF, 0.35]]),
+  social: 0,
+});
+
+const bd = (g: number): Cut => ({
+  tax: bands(g - Math.min(g / 3, 500_000), [[400_000, 0], [700_000, 0.1], [1_100_000, 0.15], [1_600_000, 0.2], [3_600_000, 0.25], [INF, 0.3]]),
+  social: 0,
+});
+
+const mv = (g: number): Cut => ({ tax: bands(g, [[720_000, 0], [1_200_000, 0.055], [1_800_000, 0.08], [2_400_000, 0.12], [INF, 0.15]]), social: 0 });
+
+const my = (g: number): Cut => {
+  // Newcomers put 2% into the provident fund. The injury scheme rose in June 2026
+  const social = g * 0.02 + upTo(g, 72_000) * 0.0064;
+  return {
+    tax: bands(over(g, 9_000 + Math.min(g * 0.02, 4_000)), [
+      [5_000, 0], [20_000, 0.01], [35_000, 0.03], [50_000, 0.06], [70_000, 0.11], [100_000, 0.19], [400_000, 0.25], [600_000, 0.26], [2_000_000, 0.28], [INF, 0.3],
+    ]),
+    social,
+  };
+};
+
+const th = (g: number): Cut => {
+  const social = Math.min(g * 0.05, 10_500);
+  return {
+    tax: bands(over(g, Math.min(g / 2, 100_000) + 60_000 + social), [[150_000, 0], [300_000, 0.05], [500_000, 0.1], [750_000, 0.15], [1_000_000, 0.2], [2_000_000, 0.25], [5_000_000, 0.3], [INF, 0.35]]),
+    social,
+  };
+};
+
+const id = (g: number): Cut => {
+  const saving = g * 0.02;
+  return {
+    tax: bands(over(g, Math.min(g * 0.05, 6e6) + saving + 54e6), [[60e6, 0.05], [250e6, 0.15], [500e6, 0.25], [5_000e6, 0.3], [INF, 0.35]]),
+    social: saving + upTo(g, 144e6) * 0.01,
+  };
+};
+
+const ph = (g: number): Cut => {
+  const social = upTo(g, 35_000 * 12) * 0.05 + upTo(g, 100_000 * 12) * 0.025;
+  return { tax: bands(over(g, social), [[250_000, 0], [400_000, 0.15], [800_000, 0.2], [2_000_000, 0.25], [8_000_000, 0.3], [INF, 0.35]]), social };
+};
+
+const cn = (g: number): Cut => {
+  const social = upTo(g, 37_731 * 12) * 0.105;
+  return { tax: bands(over(g, 60_000 + social), [[36_000, 0.03], [144_000, 0.1], [300_000, 0.2], [420_000, 0.25], [660_000, 0.3], [960_000, 0.35], [INF, 0.45]]), social };
+};
+
+const kh = (g: number): Cut => ({
+  tax: bands(g, [[18e6, 0], [24e6, 0.05], [102e6, 0.1], [150e6, 0.15], [INF, 0.2]]),
+  social: upTo(g, 1_200_000 * 12) * 0.02,
+});
+
+const za = (g: number): Cut => ({
+  tax: over(bands(g, [[245_100, 0.18], [383_100, 0.26], [530_200, 0.31], [695_800, 0.36], [887_000, 0.39], [1_878_600, 0.41], [INF, 0.45]]), 17_820),
+  social: upTo(g, 17_712 * 12) * 0.01,
+});
+
+const ke = (g: number): Cut => {
+  const social = upTo(g, 108_000 * 12) * 0.06 + g * 0.0275;
+  const housing = g * 0.015;
+  const tax = over(bands(over(g, social + housing), [[288_000, 0.1], [388_000, 0.25], [6_000_000, 0.3], [9_600_000, 0.325], [INF, 0.35]]), 28_800);
+  return { tax: tax + housing, social };
+};
+
+const ng = (g: number): Cut => {
+  const social = g * 0.08;
+  return { tax: bands(over(g, social), [[800_000, 0], [3e6, 0.15], [12e6, 0.18], [25e6, 0.21], [50e6, 0.23], [INF, 0.25]]), social };
+};
+
+const eg = (g: number): Cut => {
+  const social = upTo(g, 16_700 * 12) * 0.11;
+  return { tax: bands(over(g, 20_000 + social), [[40_000, 0], [55_000, 0.1], [70_000, 0.15], [200_000, 0.2], [400_000, 0.225], [1_200_000, 0.25], [INF, 0.275]]), social };
+};
+
+const br = (g: number): Cut => {
+  const m = g / 12;
+  const social = bands(upTo(m, 8_475.55), [[1_621, 0.075], [2_902.84, 0.09], [4_354.27, 0.12], [INF, 0.14]]);
+  const tax = bands(over(m, Math.max(social, 607.2)), [[2_428.8, 0], [2_826.65, 0.075], [3_751.05, 0.15], [4_664.68, 0.225], [INF, 0.275]]);
+  // Since 2026 nothing is due up to 5,000 a month, and less than before up to 7,350
+  const cut = m <= 5_000 ? tax : m <= 7_350 ? over(978.62, m * 0.133145) : 0;
+  return { tax: over(tax, cut) * 12, social: social * 12 };
+};
+
+const pl = (g: number): Cut => {
+  const social = upTo(g, 282_600) * 0.1126 + g * 0.0245;
+  return { tax: over(bands(over(g, social + 3_000), [[120_000, 0.12], [INF, 0.32]]), 3_600), social: social + (g - social) * 0.09 };
+};
+
+const cz = (g: number): Cut => ({
+  tax: over(bands(g, [[1_762_812, 0.15], [INF, 0.23]]), 30_840),
+  social: upTo(g, 2_350_416) * 0.071 + g * 0.045,
+});
+
+const hu = (g: number): Cut => ({ tax: g * 0.15, social: g * 0.185 });
+
+const gr = (g: number): Cut => {
+  // The cap counts fourteen pay cheques
+  const social = upTo(g, 7_761.94 * 14) * 0.1337;
+  const income = over(g, social);
+  const credit = Math.max(0, 777 - over(income, 12_000) * 0.02);
+  return { tax: over(bands(income, [[10_000, 0.09], [20_000, 0.2], [30_000, 0.26], [40_000, 0.34], [60_000, 0.39], [INF, 0.44]]), credit), social };
+};
+
+const ro = (g: number): Cut => ({ tax: g * 0.65 * 0.1, social: g * 0.35 });
+
+const cy = (g: number): Cut => {
+  const social = upTo(g, 68_904) * 0.088 + upTo(g, 180_000) * 0.0265;
+  return { tax: bands(over(g, social), [[22_000, 0], [32_000, 0.2], [42_000, 0.25], [72_000, 0.3], [INF, 0.35]]), social };
+};
+
 const none = (): Cut => ({ tax: 0, social: 0 });
 
 export interface Country {
@@ -330,6 +459,29 @@ export const COUNTRIES = [
   { id: "DK", currency: "DKK", cut: dk },
   { id: "NO", currency: "NOK", cut: no },
   { id: "FI", currency: "EUR", cut: fi },
+  { id: "VN", currency: "VND", cut: vn },
+  { id: "IN", currency: "INR", cut: ind },
+  { id: "PK", currency: "PKR", cut: pk },
+  { id: "BD", currency: "BDT", cut: bd },
+  { id: "MV", currency: "MVR", cut: mv },
+  { id: "MY", currency: "MYR", cut: my },
+  { id: "TH", currency: "THB", cut: th },
+  { id: "ID", currency: "IDR", cut: id },
+  { id: "PH", currency: "PHP", cut: ph },
+  { id: "KH", currency: "KHR", cut: kh },
+  { id: "CN", currency: "CNY", where: "Shanghai", cut: cn },
+  { id: "SA", currency: "SAR", cut: none },
+  { id: "ZA", currency: "ZAR", cut: za },
+  { id: "KE", currency: "KES", cut: ke },
+  { id: "NG", currency: "NGN", cut: ng },
+  { id: "EG", currency: "EGP", cut: eg },
+  { id: "BR", currency: "BRL", cut: br },
+  { id: "PL", currency: "PLN", cut: pl },
+  { id: "CZ", currency: "CZK", cut: cz },
+  { id: "HU", currency: "HUF", cut: hu },
+  { id: "GR", currency: "EUR", cut: gr },
+  { id: "RO", currency: "RON", cut: ro },
+  { id: "CY", currency: "EUR", cut: cy },
 ] as const satisfies readonly Country[];
 
 export type CountryId = (typeof COUNTRIES)[number]["id"];
