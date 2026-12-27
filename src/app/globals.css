@@ -75,6 +75,7 @@
 }
 [data-theme="leaf"] {
   color-scheme: light;
+  --coin: var(--ink);
   --ground: #ddefe0;
   --lift: #f1faf2;
   --ink: #0c2a1a;
@@ -87,6 +88,7 @@
 }
 [data-theme="mist"] {
   color-scheme: light;
+  --coin: var(--ink);
   --ground: #e9f2f0;
   --lift: #f7fbfa;
   --ink: #06212a;
@@ -99,6 +101,7 @@
 }
 [data-theme="jasmine"] {
   color-scheme: light;
+  --coin: var(--ink);
   --ground: #fbf3d6;
   --lift: #fffbec;
   --ink: #2b2409;
@@ -111,6 +114,7 @@
 }
 [data-theme="clay"] {
   color-scheme: light;
+  --coin: var(--ink);
   --ground: #f6d9cc;
   --lift: #fdebe2;
   --ink: #3a1220;
@@ -377,6 +381,29 @@ body {
 .round:disabled {
   opacity: 0.25;
   pointer-events: none;
+}
+/* The logo's tax piece slides away and locks back in when the page opens or the logo is hovered */
+.logo-keep {
+  fill: var(--coin, var(--keep));
+}
+.logo-tax {
+  fill: var(--tax);
+  animation: cut 1.1s var(--ease-out-soft) 0.2s both;
+}
+.logo:hover .logo-tax {
+  animation-name: cut-again;
+  animation-delay: 0s;
+}
+@keyframes cut {
+  from {
+    transform: translate(22px, 22px);
+    opacity: 0;
+  }
+}
+@keyframes cut-again {
+  35% {
+    transform: translate(7px, 7px);
+  }
 }
 .icon {
   display: grid;
