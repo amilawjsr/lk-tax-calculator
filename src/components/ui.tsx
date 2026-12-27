@@ -5,6 +5,11 @@ import { formatNumber } from "@/lib/formatters";
 import { useTween } from "./hooks";
 import type { DotKind } from "./stage/scenes";
 
+/** Text where `*stars*` mark the bold part, which lets each language put it where it belongs. */
+export function Rich({ text }: { text: string }) {
+  return <>{text.split("*").map((part, i) => (i % 2 ? <b key={i}>{part}</b> : part))}</>;
+}
+
 /** A number that rolls to its new value. Screen readers get the final figure only. */
 export function Num({ value, prefix = "" }: { value: number; prefix?: string }) {
   const shown = useTween(value);
@@ -105,14 +110,24 @@ function nice(v: number): number {
 }
 
 /** Salary on a log scale, so LKR 60,000 and LKR 3 million are both easy to reach. */
-export function SalarySlider({ gross, onChange }: { gross: number; onChange: (v: number) => void }) {
+export function SalarySlider({
+  gross,
+  onChange,
+  label,
+  display,
+}: {
+  gross: number;
+  onChange: (v: number) => void;
+  label: string;
+  display: (v: string) => string;
+}) {
   const span = Math.log(SALARY_MAX / SALARY_MIN);
   const pos = (Math.log(Math.max(SALARY_MIN, gross) / SALARY_MIN) / span) * 1000;
   return (
     <Slider
       hideLabel
-      label="Monthly income"
-      display={`LKR ${formatNumber(gross)} a month`}
+      label={label}
+      display={display(formatNumber(gross))}
       min={0}
       max={1000}
       value={Math.min(1000, pos)}

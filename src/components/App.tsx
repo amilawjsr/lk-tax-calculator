@@ -1,16 +1,21 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, LayoutGrid, Palette, Plus, RotateCcw, SlidersHorizontal, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, LayoutGrid, Palette, Play, Plus, RotateCcw, SlidersHorizontal, X } from "lucide-react";
 import { formatNumber, formatShortPercent as pct } from "@/lib/formatters";
 import { DEFAULT_PROFILE, grossForNet, grossOf, salaryOf, withGross, type Profile } from "@/lib/profile";
 import { decodeProfile, encodeProfile } from "@/lib/share";
 import { DetailsSheet, type DetailsTab } from "./DetailsSheet";
-import { THEMES, useRect, useTheme, useToday } from "./hooks";
+import { LANGUAGES, type Dict, type Lang } from "@/lib/i18n";
+import { THEMES, useCount, useLang, useRect, useTheme, useToday } from "./hooks";
 import { DotField } from "./stage/DotField";
 import type { Hot, SceneLabel } from "./stage/scenes";
-import { buildStage, DEFAULT_TUNING, STAGE_NAMES, stageIds, type StageId, type Tuning } from "./stages";
-import { Choice, MoneyInput, Num, SalarySlider, Slider, Swatch } from "./ui";
+import { buildStage, DEFAULT_TUNING, PARTS, stageIds, type StageId, type Tuning } from "./stages";
+import { Choice, MoneyInput, Num, Rich, SalarySlider, Slider, Swatch } from "./ui";
+
+/** Seconds each stage stays up while the story plays by itself. Payday needs time to pour. */
+const HOLD = 6.5;
+const HOLD_PAYDAY = 10;
 
 /** Taps on these do their own job instead of turning the page. */
 const OWN_TAP = "button, a, input, label, select, dialog, [data-hold]";
@@ -18,19 +23,23 @@ const OWN_TAP = "button, a, input, label, select, dialog, [data-hold]";
 export function App() {
   const [profile, setProfile] = useState<Profile>(DEFAULT_PROFILE);
   const [tuning, setTuning] = useState<Tuning>(DEFAULT_TUNING);
-  const [at, setAt] = useState<{ id: StageId; forward: boolean }>({ id: "pay", forward: true });
+  const [at, setAt] = useState<{ id: StageId; forward: boolean }>({ id: "payday", forward: true });
+  const [playing, setPlaying] = useState(false);
+  /** Bumped to run a stage's animation again */
+  const [take, setTake] = useState(0);
   const [sheet, setSheet] = useState<DetailsTab | null>(null);
   const [map, setMap] = useState(false);
   const [tip, setTip] = useState<{ hot: Hot; x: number; y: number } | null>(null);
   const [moved, setMoved] = useState(false);
   const { ref: slot, rect } = useRect<HTMLDivElement>();
   const today = useToday();
+  const { lang, setLang, d } = useLang();
 
   const salary = useMemo(() => salaryOf(profile), [profile]);
   const ids = useMemo(() => stageIds(profile, salary), [profile, salary]);
   const index = Math.max(0, ids.indexOf(at.id));
   const id = ids[index];
-  const stage = useMemo(() => buildStage(id, profile, salary, tuning, today), [id, profile, salary, tuning, today]);
+  const stage = useMemo(() => buildStage(id, profile, salary, tuning, today, d), [id, profile, salary, tuning, today, d]);
   const ready = rect && rect.w > 40 && rect.h > 40 && salary.grossMonthly > 0;
   const scene = useMemo(() => (ready ? stage.scene(rect) : null), [ready, stage, rect]);
   const bubbles = ready && stage.bubbles ? stage.bubbles(rect) : [];
@@ -41,7 +50,7 @@ export function App() {
       const shared = decodeProfile(window.location.hash);
       if (shared) setProfile(shared);
       const wanted = new URLSearchParams(window.location.hash.slice(1)).get("at");
-      if (wanted && wanted in STAGE_NAMES) setAt({ id: wanted as StageId, forward: true });
+      if (PARTS.flat().includes(wanted as StageId)) setAt({ id: wanted as StageId, forward: true });
     });
     return () => cancelAnimationFrame(frame);
   }, []);
@@ -56,6 +65,22 @@ export function App() {
     [ids, index]
   );
   const last = index === ids.length - 1;
+  const hold = id === "payday" ? HOLD_PAYDAY : HOLD;
+
+  useEffect(() => {
+    if (!playing) return;
+    const timer = window.setTimeout(() => {
+      if (last) setPlaying(false);
+      else goTo(index + 1);
+    }, hold * 1000);
+    return () => window.clearTimeout(timer);
+  }, [playing, goTo, index, last, hold]);
+
+  const playStory = () => {
+    goTo(0);
+    setTake((n) => n + 1);
+    setPlaying(true);
+  };
 
   useEffect(() => {
     if (sheet || map) return;
@@ -63,6 +88,7 @@ export function App() {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const el = e.target as HTMLElement;
       if (el.closest("input, select, dialog")) return;
+      setPlaying(false);
       const press = e.key === " " || e.key === "Enter";
       if (press && el.closest("button, a")) return;
       if (press || ["ArrowRight", "ArrowDown", "PageDown"].includes(e.key)) goTo(index + 1);
@@ -85,6 +111,7 @@ export function App() {
     const delta = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
     if (w.spent || Math.abs(delta) < 8) return;
     w.spent = true;
+    setPlaying(false);
     goTo(index + Math.sign(delta));
   };
 
@@ -99,6 +126,8 @@ export function App() {
   const own = (e: React.SyntheticEvent) => !!(e.target as HTMLElement).closest(OWN_TAP);
 
   const onPointerDown = (e: React.PointerEvent) => {
+    // While the story plays, the first tap only stops it
+    if (playing) return setPlaying(false);
     if (own(e) || e.button !== 0) return;
     const { clientX: x, clientY: y } = e;
     const p = { x, y, timer: 0, held: false };
@@ -153,35 +182,39 @@ export function App() {
         onPointerCancel={onPointerCancel}
         onPointerLeave={() => setTip(null)}
       >
-        <DotField scene={scene} sceneId={id} forward={at.forward} />
+        <DotField scene={scene} sceneId={`${id}-${take}`} forward={at.forward} />
 
         <header className="relative z-10 px-4 pt-3 sm:px-8">
-          <nav aria-label="Stages" className="flex gap-1">
+          <nav aria-label={d.ui.stages} className="flex gap-1">
             {ids.map((s, i) => (
               <button
                 key={s}
                 type="button"
                 onClick={() => goTo(i)}
-                aria-label={STAGE_NAMES[s]}
+                aria-label={d.stage[s]}
                 aria-current={i === index ? "step" : undefined}
-                className="group h-6 min-w-0 flex-1 cursor-pointer"
+                className={`group h-6 min-w-0 flex-1 cursor-pointer ${PARTS.some((p, k) => k > 0 && p[0] === s) ? "ml-1.5 sm:ml-3" : ""}`}
               >
                 <span className="block h-[3px] overflow-hidden rounded-full bg-line transition-transform group-hover:scale-y-200">
-                  <span className={`glide block h-full origin-left bg-ink ${i <= index ? "" : "scale-x-0"}`} />
+                  <span
+                    key={playing && i === index ? "run" : "rest"}
+                    className={`block h-full origin-left bg-ink ${playing && i === index ? "filling" : "glide"} ${i <= index ? "" : "scale-x-0"}`}
+                    style={{ "--time": `${hold}s` } as React.CSSProperties}
+                  />
                 </span>
               </button>
             ))}
           </nav>
           <div className="flex items-center justify-between">
             <span className="text-lg font-semibold tracking-tight">LK Tax</span>
-            <Tools profile={profile} onChange={setProfile} onDetails={() => setSheet("parts")} onMap={() => setMap(true)} />
+            <Tools d={d} lang={lang} onLang={setLang} year={profile.year} onDetails={() => setSheet("parts")} onMap={() => setMap(true)} />
           </div>
         </header>
 
         <div className="stage relative min-h-0 flex-1">
           <section key={id} className="words" data-back={!at.forward}>
             <h1 className="display" aria-live="polite">
-              {stage.title}
+              <Rich text={stage.title} />
             </h1>
             {stage.note && <p className="note">{stage.note}</p>}
             {stage.legend && (
@@ -201,37 +234,48 @@ export function App() {
                     return (
                       <Choice
                         key={c}
-                        label="How you earn"
+                        label={d.ui.howEarn}
                         value={profile.mode}
                         onChange={(mode) => setProfile({ ...profile, mode })}
                         options={[
-                          { id: "employee", text: "I have a job" },
-                          { id: "foreign", text: "Foreign clients pay me" },
+                          { id: "employee", text: d.ui.job },
+                          { id: "foreign", text: d.ui.foreign },
                         ]}
                       />
                     );
                   if (c === "inflation")
                     return (
-                      <Slider key={c} label="Prices rise" min={0} max={20} step={0.5} value={tuning.inflation * 100}
+                      <Slider key={c} label={d.ui.prices} min={0} max={20} step={0.5} value={tuning.inflation * 100}
                         display={pct(tuning.inflation)} onChange={(v) => tune({ inflation: v / 100 })} />
                     );
                   if (c === "raise")
                     return (
-                      <Slider key={c} label="Yearly raise" min={0} max={25} step={0.5} value={tuning.raise * 100}
+                      <Slider key={c} label={d.ui.yearlyRaise} min={0} max={25} step={0.5} value={tuning.raise * 100}
                         display={pct(tuning.raise)} onChange={(v) => tune({ raise: v / 100 })} />
                     );
                   if (c === "living")
                     return (
-                      <Slider key={c} label="Living costs" min={10} max={150} value={tuning.living * 100}
-                        display={`${formatNumber(salary.netMonthly * tuning.living)} a month`} onChange={(v) => tune({ living: v / 100 })} />
+                      <Slider key={c} label={d.ui.livingCosts} min={10} max={150} value={tuning.living * 100}
+                        display={formatNumber(salary.netMonthly * tuning.living)} onChange={(v) => tune({ living: v / 100 })} />
                     );
                   if (c === "extras")
                     return (
                       <button key={c} type="button" className="pill" onClick={() => setSheet("extras")}>
-                        <Plus className="h-5 w-5" strokeWidth={1.75} /> Add bonus, rent or more
+                        <Plus className="h-5 w-5" strokeWidth={1.75} /> {d.ui.addIncome}
                       </button>
                     );
-                  return <Share key={c} link={link} />;
+                  if (c === "story")
+                    return (
+                      <div key={c} className="flex items-center gap-2">
+                        <button type="button" className="pill" onPointerDown={(e) => e.stopPropagation()} onClick={playStory}>
+                          <Play className="h-4 w-4 fill-current" strokeWidth={1.75} /> {d.ui.play}
+                        </button>
+                        <button type="button" className="icon" aria-label={d.ui.again} title={d.ui.again} onClick={() => setTake(take + 1)}>
+                          <RotateCcw className="h-5 w-5" strokeWidth={1.75} />
+                        </button>
+                      </div>
+                    );
+                  return <Share key={c} d={d} link={link} />;
                 })}
               </div>
             )}
@@ -242,7 +286,7 @@ export function App() {
         {scene && (
           <div className="pointer-events-none absolute inset-0 overflow-hidden">
             {scene.labels.map((l) => (
-              <Label key={`${id}-${l.id}`} label={l} />
+              <Label key={`${id}-${take}-${l.id}`} label={l} />
             ))}
             {bubbles.map((b) => {
               const move = stage.moves?.find((m) => m.id === b.id);
@@ -257,7 +301,7 @@ export function App() {
                   className="stage-label pointer-events-auto absolute grid cursor-pointer place-items-center rounded-full text-center leading-[1.15] hover:bg-lift"
                   style={{ left: b.x - b.r + 8, top: b.y - b.r + 8, width: b.r * 2 - 16, height: b.r * 2 - 16, fontSize: Math.min(20, Math.max(13, b.r * 0.23)) }}
                 >
-                  <span className={`px-1 ${on ? "font-semibold" : ""}`}>{move.tag}</span>
+                  <span className={`px-1 ${on ? "font-semibold" : ""}`}>{d.moves[move.id].tag}</span>
                 </button>
               );
             })}
@@ -267,26 +311,27 @@ export function App() {
         {tip && <Tip {...tip} />}
 
         <footer className="relative z-10 px-3 pb-3 sm:px-8 sm:pb-6">
-          {!moved && (
-            <p aria-hidden className="beckon hint pointer-events-none absolute inset-x-0 -top-6 text-center text-[0.95rem]">
-              Tap anywhere to go on
+          {(!moved || playing) && (
+            <p className="beckon hint pointer-events-none absolute inset-x-0 -top-6 text-center text-[0.95rem]">
+              {playing ? d.ui.playing : d.ui.tap}
             </p>
           )}
           <div data-hold className="px-2 sm:hidden">
-            <SalarySlider gross={grossOf(profile)} onChange={(v) => setProfile(withGross(profile, v))} />
+            <SalarySlider label={d.ui.income} display={d.ui.aMonth} gross={grossOf(profile)} onChange={(v) => setProfile(withGross(profile, v))} />
           </div>
           <div className="flex items-center gap-2 sm:gap-4">
-            <button type="button" className="round" onClick={() => goTo(index - 1)} disabled={index === 0} aria-label="Previous stage">
+            <button type="button" className="round" onClick={() => goTo(index - 1)} disabled={index === 0} aria-label={d.ui.previous}>
               <ArrowLeft className="h-6 w-6" strokeWidth={1.5} />
             </button>
-            <div data-hold className="mx-auto flex min-w-0 max-w-3xl flex-1 items-center justify-between gap-3 rounded-full bg-lift px-5 sm:gap-6 sm:px-7">
-              <Amount label="Earn" value={grossOf(profile)} onChange={(v) => setProfile(withGross(profile, v))} />
+            <div data-hold className="mx-auto flex min-w-0 max-w-3xl flex-1 items-center justify-between gap-3 rounded-full bg-lift px-5 max-[359px]:gap-2 max-[359px]:px-3.5 max-[359px]:tracking-tight sm:gap-6 sm:px-7">
+              <Amount id="dock-earn" label={d.ui.earn} value={grossOf(profile)} onChange={(v) => setProfile(withGross(profile, v))} />
               <div className="hidden min-w-0 flex-1 sm:block">
-                <SalarySlider gross={grossOf(profile)} onChange={(v) => setProfile(withGross(profile, v))} />
+                <SalarySlider label={d.ui.income} display={d.ui.aMonth} gross={grossOf(profile)} onChange={(v) => setProfile(withGross(profile, v))} />
               </div>
               <Amount
                 right
-                label="Keep"
+                id="dock-keep"
+                label={d.ui.keep}
                 value={salary.netMonthly}
                 onChange={(v) => v > 0 && setProfile(withGross(profile, Math.round(grossForNet(profile, v))))}
               />
@@ -295,7 +340,7 @@ export function App() {
               type="button"
               className="round bg-ink text-ground"
               onClick={() => goTo(last ? 0 : index + 1)}
-              aria-label={last ? "Start again" : `Next: ${STAGE_NAMES[ids[index + 1]]}`}
+              aria-label={last ? d.ui.restart : d.ui.next(d.stage[ids[index + 1]])}
             >
               {last ? <RotateCcw className="h-5 w-5" strokeWidth={1.75} /> : <ArrowRight className="h-6 w-6" strokeWidth={1.75} />}
             </button>
@@ -303,7 +348,7 @@ export function App() {
         </footer>
       </main>
 
-      <StageMap open={map} ids={ids} index={index} onClose={() => setMap(false)}
+      <StageMap d={d} open={map} ids={ids} index={index} onClose={() => setMap(false)}
         onPick={(i) => {
           setMap(false);
           goTo(i);
@@ -316,6 +361,23 @@ export function App() {
 
 function Label({ label: l }: { label: SceneLabel }) {
   const shift = l.align === "right" ? "-100%" : l.align === "left" ? "0" : "-50%";
+  if (l.count) {
+    return (
+      <div className="absolute whitespace-nowrap text-center leading-tight" style={{ left: l.x, top: l.y, transform: "translateX(-50%)" }}>
+        <div className="text-[1.15rem] font-semibold sm:text-2xl">
+          <Counted value={l.n ?? 0} wait={l.count.wait} time={l.count.time} />
+        </div>
+        <div className="text-[0.9rem] text-soft sm:text-base">
+          {l.kind && (
+            <span className="mr-1.5 inline-block align-middle leading-none">
+              <Swatch kind={l.kind} />
+            </span>
+          )}
+          {l.text}
+        </div>
+      </div>
+    );
+  }
   if (l.big) {
     return (
       <div className="absolute text-center" style={{ left: l.x, top: l.y, transform: "translate(-50%, -50%)" }}>
@@ -330,7 +392,7 @@ function Label({ label: l }: { label: SceneLabel }) {
   }
   return (
     <div
-      className={`absolute whitespace-nowrap leading-tight ${l.align === "right" ? "text-right" : l.align === "left" ? "" : "text-center"}`}
+      className={`absolute whitespace-nowrap leading-tight [:lang(si)_&]:leading-none ${l.align === "right" ? "text-right" : l.align === "left" ? "" : "text-center"}`}
       style={{ left: l.x, top: l.y, transform: `translateX(${shift})` }}
     >
       <div className="stage-label">
@@ -350,6 +412,17 @@ function Label({ label: l }: { label: SceneLabel }) {
   );
 }
 
+/** Climbs in step with the dots landing in its jar. Screen readers get the final figure. */
+function Counted({ value, wait, time }: { value: number; wait: number; time: number }) {
+  const shown = useCount(value, wait, time);
+  return (
+    <>
+      <span aria-hidden>{formatNumber(shown)}</span>
+      <span className="sr-only">{formatNumber(value)}</span>
+    </>
+  );
+}
+
 function Tip({ hot, x, y }: { hot: Hot; x: number; y: number }) {
   const flip = typeof window !== "undefined" && x > window.innerWidth - 230;
   return (
@@ -366,15 +439,14 @@ function Tip({ hot, x, y }: { hot: Hot; x: number; y: number }) {
   );
 }
 
-function Amount({ label, value, onChange, right }: { label: string; value: number; onChange: (v: number) => void; right?: boolean }) {
-  const field = `dock-${label}`;
+function Amount({ id, label, value, onChange, right }: { id: string; label: string; value: number; onChange: (v: number) => void; right?: boolean }) {
   return (
     <div className={`min-w-0 max-w-24 flex-1 py-1.5 leading-tight sm:w-24 ${right ? "text-right" : ""}`}>
-      <label htmlFor={field} className="block text-[0.85rem] text-soft">
+      <label htmlFor={id} className="block text-[0.85rem] text-soft">
         {label}
       </label>
       <MoneyInput
-        id={field}
+        id={id}
         value={value}
         onChange={onChange}
         className={`w-full border-b border-mute font-semibold focus:border-ink sm:text-lg ${right ? "text-right" : ""}`}
@@ -384,41 +456,52 @@ function Amount({ label, value, onChange, right }: { label: string; value: numbe
 }
 
 function Tools({
-  profile,
-  onChange,
+  d,
+  lang,
+  onLang,
+  year,
   onDetails,
   onMap,
 }: {
-  profile: Profile;
-  onChange: (p: Profile) => void;
+  d: Dict;
+  lang: Lang;
+  onLang: (l: Lang) => void;
+  year: Profile["year"];
   onDetails: () => void;
   onMap: () => void;
 }) {
   const [colours, setColours] = useState(false);
   const { theme, setTheme } = useTheme();
-  const icon = "grid h-11 w-10 cursor-pointer place-items-center rounded-full hover:bg-lift sm:w-11";
   return (
     <div data-hold className="relative -mr-2 flex items-center">
+      {year === "2027" && (
+        <button type="button" onClick={onDetails} className="mr-1 hidden min-h-11 cursor-pointer px-3 text-[0.95rem] underline underline-offset-4 sm:block">
+          {d.ui.rules2027}
+        </button>
+      )}
       <select
-        aria-label="Tax rules"
-        value={profile.year}
-        onChange={(e) => onChange({ ...profile, year: e.target.value as Profile["year"] })}
-        className="mr-1 min-h-11 cursor-pointer rounded-full bg-transparent px-1 text-[0.95rem] text-ink hover:bg-lift sm:px-3 sm:text-base"
+        aria-label={d.ui.language}
+        value={lang}
+        onChange={(e) => onLang(e.target.value as Lang)}
+        className="mr-1 min-h-11 cursor-pointer rounded-full bg-transparent px-2 text-ink hover:bg-lift sm:px-3"
       >
-        <option value="now">2026/27 rules</option>
-        <option value="2027">Budget 2027</option>
+        {LANGUAGES.map((l) => (
+          <option key={l.id} value={l.id} lang={l.id}>
+            {l.name}
+          </option>
+        ))}
       </select>
-      <button type="button" onClick={onDetails} className={icon} aria-label="Pay details">
+      <button type="button" onClick={onDetails} className="icon" aria-label={d.ui.details}>
         <SlidersHorizontal className="h-5 w-5" strokeWidth={1.5} />
       </button>
-      <button type="button" onClick={() => setColours(!colours)} className={icon} aria-label="Colours" aria-expanded={colours}>
+      <button type="button" onClick={() => setColours(!colours)} className="icon" aria-label={d.ui.colours} aria-expanded={colours}>
         <Palette className="h-5 w-5" strokeWidth={1.5} />
       </button>
-      <button type="button" onClick={onMap} className={icon} aria-label="All stages">
+      <button type="button" onClick={onMap} className="icon" aria-label={d.ui.stages}>
         <LayoutGrid className="h-5 w-5" strokeWidth={1.5} />
       </button>
       {colours && (
-        <div role="group" aria-label="Colour theme" className="absolute right-0 top-12 z-30 flex gap-1 rounded-full bg-lift p-1.5">
+        <div role="group" aria-label={d.ui.colours} className="absolute right-0 top-12 z-30 grid grid-cols-5 gap-1 rounded-3xl bg-lift p-2">
           {THEMES.map((t) => (
             <button
               key={t.id}
@@ -442,7 +525,7 @@ function Tools({
   );
 }
 
-function Share({ link }: { link: () => string }) {
+function Share({ d, link }: { d: Dict; link: () => string }) {
   const [state, setState] = useState<"idle" | "done" | "failed">("idle");
   return (
     <button
@@ -458,19 +541,21 @@ function Share({ link }: { link: () => string }) {
       }}
     >
       <span aria-live="polite">
-        {state === "done" ? "Link copied. It contains your pay" : state === "failed" ? "Could not copy the link" : "Copy a link to my numbers"}
+        {state === "done" ? d.ui.shared : state === "failed" ? d.ui.shareFailed : d.ui.share}
       </span>
     </button>
   );
 }
 
 function StageMap({
+  d,
   open,
   ids,
   index,
   onPick,
   onClose,
 }: {
+  d: Dict;
   open: boolean;
   ids: StageId[];
   index: number;
@@ -484,28 +569,39 @@ function StageMap({
     if (!open && el?.open) el?.close();
   }, [open]);
   return (
-    <dialog ref={ref} onClose={onClose} aria-label="All stages" className="whole">
-      <div className="flex min-h-full flex-col px-6 pb-8 pt-5 sm:px-12">
-        <button type="button" onClick={onClose} aria-label="Close" className="-mr-3 grid h-11 w-11 cursor-pointer place-items-center self-end">
+    <dialog ref={ref} onClose={onClose} aria-label={d.ui.stages} className="whole">
+      <div className="flex min-h-full flex-col gap-6 px-6 pb-8 pt-5 sm:px-12">
+        <button type="button" onClick={onClose} aria-label={d.ui.close} className="-mr-3 grid h-11 w-11 cursor-pointer place-items-center self-end">
           <X className="h-6 w-6" strokeWidth={1.5} />
         </button>
-        <ol className="my-auto grid gap-x-12 sm:grid-flow-col sm:grid-cols-2 sm:grid-rows-7">
-          {ids.map((id, i) => (
-            <li key={id}>
-              <button
-                type="button"
-                onClick={() => onPick(i)}
-                aria-current={i === index ? "step" : undefined}
-                className={`w-full cursor-pointer py-1 text-left text-[clamp(1.45rem,4.6vh,2.6rem)] leading-tight tracking-tight transition-transform hover:translate-x-2 ${
-                  i === index ? "font-semibold" : "font-light"
-                }`}
-              >
-                {STAGE_NAMES[id]}
-              </button>
-            </li>
+        <div className="my-auto grid gap-x-12 gap-y-8 sm:grid-cols-2 xl:grid-cols-4">
+          {PARTS.map((part, k) => (
+            <section key={k}>
+              <h2 className="mb-2 border-b border-line pb-2 text-soft">{d.groups[k]}</h2>
+              <ul>
+                {part.map((id) => {
+                  const i = ids.indexOf(id);
+                  if (i < 0) return null;
+                  return (
+                    <li key={id}>
+                      <button
+                        type="button"
+                        onClick={() => onPick(i)}
+                        aria-current={i === index ? "step" : undefined}
+                        className={`min-h-11 w-full cursor-pointer py-1.5 text-left text-2xl leading-snug transition-transform hover:translate-x-2 ${
+                          i === index ? "font-semibold" : "font-light"
+                        }`}
+                      >
+                        {d.stage[id]}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
           ))}
-        </ol>
-        <p className="text-soft">Estimates to plan with, not tax advice. Check with the Inland Revenue Department before you act.</p>
+        </div>
+        <p className="max-w-[60ch] text-soft">{d.ui.advice}</p>
       </div>
     </dialog>
   );

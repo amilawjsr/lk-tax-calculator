@@ -1,4 +1,5 @@
 import { formatNumber, formatShortPercent } from "@/lib/formatters";
+import type { Dict } from "@/lib/i18n";
 import type { SalaryBreakdown } from "@/lib/tax-engine";
 
 /** What a dot is. The canvas maps each to a theme colour. */
@@ -9,7 +10,16 @@ export type DotKind = "tax" | "epf" | "other" | "keep" | "boss" | "ink" | "ghost
  * `stream` dot travels along its strand, so their place depends on time.
  */
 export type DotTarget =
-  | { at: "spot"; x: number; y: number; r: number; kind: DotKind }
+  | {
+      at: "spot";
+      x: number;
+      y: number;
+      r: number;
+      kind: DotKind;
+      /** Seconds to stay at `from` before setting off, counted from the start of the scene */
+      wait?: number;
+      from?: { x: number; y: number };
+    }
   | { at: "ring"; cx: number; cy: number; R: number; tube: number; a: number; b: number; r: number; kind: DotKind }
   | { at: "stream"; strand: Strand; u: number; side: number; r: number; kind: DotKind };
 
@@ -39,7 +49,9 @@ export interface SceneLabel {
   kind?: DotKind;
   /** A large rolling number, centred on x and y */
   big?: boolean;
+  /** A figure that rolls. With `count` it climbs from zero as its jar fills */
   n?: number;
+  count?: { wait: number; time: number };
   size?: number;
   strong?: boolean;
 }
@@ -73,6 +85,8 @@ export interface Seg {
   kind: DotKind;
   value: number;
   text: string;
+  /** How to write the value, when it is not plain money */
+  show?: string;
 }
 
 const GOLDEN = Math.PI * (3 - Math.sqrt(5));
@@ -107,73 +121,127 @@ export function apportion(weights: number[], total: number): number[] {
   return out;
 }
 
-export function paySegs(b: SalaryBreakdown): Seg[] {
+export function paySegs(b: SalaryBreakdown, d: Dict): Seg[] {
   return (
     [
-      { kind: "tax", value: b.apitMonthly, text: "Tax" },
-      { kind: "epf", value: b.employeeEpfMonthly, text: "EPF" },
-      { kind: "other", value: b.otherDeductionsMonthly, text: "Other" },
-      { kind: "keep", value: b.netMonthly, text: "You keep" },
+      { kind: "tax", value: b.apitMonthly, text: d.word.tax },
+      { kind: "epf", value: b.employeeEpfMonthly, text: d.word.epf },
+      { kind: "other", value: b.otherDeductionsMonthly, text: d.word.other },
+      { kind: "keep", value: b.netMonthly, text: d.word.keep },
     ] as Seg[]
   ).filter((s) => s.value > 0.5);
 }
 
-/* 1. A rolling ring. The length of each arc is its share of pay. */
-export function ringScene(rect: Rect, b: SalaryBreakdown): Scene {
-  const outer = Math.min(rect.w / 2 - 8, (rect.h - 60) / 2.14);
+/** When each jar starts to fill, and for how long, in seconds. */
+const POUR = { start: 1.1, tax: 1.3, epf: 1.0, other: 0.8, keep: 2.6, rest: 0.45 };
+
+/**
+ * Payday. The month's pay waits as a ring round its own number, then leaves
+ * dot by dot: tax first, then EPF, then what is yours.
+ */
+export function paydayScene(rect: Rect, b: SalaryBreakdown, d: Dict): Scene {
+  const segs = paySegs(b, d);
+  const counts = apportion(segs.map((s) => s.value), DOTS);
+  const digits = formatNumber(b.grossMonthly).length;
+  const ballR = Math.min(rect.h * 0.17, rect.w * 0.2, 110);
+  const cx = rect.x + rect.w / 2;
+  const cy = rect.y + ballR + 6;
+  // Wide screens show the hint right under the picture
+  const foot = rect.w > 600 ? 74 : 50;
+  const top = cy + ballR + 26;
+  const floor = rect.y + rect.h - foot;
+  const h = Math.max(40, floor - top);
+
+  // The jar that holds your share is wider, because it has the most to hold
+  const gap = Math.min(28, rect.w * 0.05);
+  const span = Math.min(rect.w, 760);
+  const small = segs.length > 3 ? 0.17 : 0.23;
+  const free = span - gap * (segs.length - 1);
+  const widths = segs.map((s) => (s.kind === "keep" ? 1 - small * (segs.length - 1) : small) * free);
+  const inner = widths.map((w) => w - 12);
+  const pitch = Math.min(...segs.map((_, i) => Math.sqrt((inner[i] * h * 0.94) / Math.max(1, counts[i]))), 15);
+
+  const dots: DotTarget[] = [];
+  const labels: SceneLabel[] = [
+    { id: "pay", x: cx, y: cy, big: true, n: b.grossMonthly, text: ballR > 74 ? d.word.yourPay : undefined, size: Math.min(ballR * 0.5, (ballR * 1.5) / (digits * 0.56)) },
+  ];
+  const shapes: Shape[] = [];
+  let x = cx - span / 2;
+  let clock = POUR.start;
+  segs.forEach((s, i) => {
+    const time = POUR[s.kind as "tax" | "epf" | "other" | "keep"];
+    const cols = Math.max(1, Math.floor(inner[i] / pitch));
+    const step = inner[i] / cols;
+    for (let j = 0; j < counts[i]; j++) {
+      const angle = dots.length * GOLDEN;
+      const out = ballR * (0.8 + 0.2 * Math.sqrt((dots.length % 97) / 97));
+      dots.push({
+        at: "spot",
+        x: x + 6 + ((j % cols) + 0.5) * step,
+        y: floor - 5 - (Math.floor(j / cols) + 0.5) * pitch,
+        r: Math.min(step, pitch) * 0.42,
+        kind: s.kind,
+        wait: clock + (j / counts[i]) * time,
+        from: { x: cx + Math.cos(angle) * out, y: cy + Math.sin(angle) * out },
+      });
+    }
+    const [l, r] = [x, x + widths[i]];
+    shapes.push({ d: `M${l} ${top - 8}V${floor - 8}Q${l} ${floor} ${l + 8} ${floor}H${r - 8}Q${r} ${floor} ${r} ${floor - 8}V${top - 8}`, kind: "ink", alpha: 0.45, stroke: true });
+    labels.push({ id: s.kind, x: (l + r) / 2, y: floor + 6, n: s.value, count: { wait: clock + 0.5, time }, text: s.text, kind: s.kind });
+    clock += time + POUR.rest;
+    x += widths[i] + gap;
+  });
+  return scene(dots, { labels, shapes });
+}
+
+/* An eight-hour day as a clock face that starts at nine. */
+export function clockScene(rect: Rect, b: SalaryBreakdown, d: Dict): Scene {
+  const outer = Math.min(rect.w / 2 - 50, (rect.h - 74) / 2.14);
   const tube = outer * 0.19;
   const R = outer - tube;
   const cx = rect.x + rect.w / 2;
-  const cy = rect.y + 58 + outer * 1.07;
-  // Perspective makes the near side of the tube reach a little past its true edge
-  const edge = outer * 1.07;
-  const segs = paySegs(b);
+  const cy = rect.y + rect.h / 2;
+  const segs = paySegs(b, d);
   const counts = apportion(segs.map((s) => s.value), DOTS);
-  const gap = segs.length > 1 ? 0.07 : 0;
-  const free = Math.PI * 2 - gap * segs.length;
-  const small = segs.filter((s) => s.kind !== "keep");
-  const smallShare = small.reduce((s, x) => s + x.value, 0) / b.grossMonthly;
-  // Whatever leaves your pay is centred at the top, where the labels have room
-  let angle = -Math.PI / 2 - (smallShare * free + gap * small.length) / 2;
   const dots: DotTarget[] = [];
   const labels: SceneLabel[] = [];
+  let done = 0;
   segs.forEach((s, i) => {
-    const span = (counts[i] / DOTS) * free;
-    for (let j = 0; j < counts[i]; j++) {
+    for (let j = 0; j < counts[i]; j++, done++) {
       dots.push({
         at: "ring", cx, cy, R, tube,
-        a: angle + ((j + 0.5) / counts[i]) * span,
+        a: -Math.PI / 2 + ((done + 0.5) / DOTS) * Math.PI * 2,
         b: j * GOLDEN,
         r: Math.max(1.6, outer * 0.0145),
         kind: s.kind,
       });
     }
-    if (s.kind !== "keep") {
-      const mid = angle + span / 2;
+  });
+  const ticks: string[] = [];
+  for (let hour = 0; hour < 8; hour++) {
+    const a = -Math.PI / 2 + (hour / 8) * Math.PI * 2;
+    const [c, q] = [Math.cos(a), Math.sin(a)];
+    ticks.push(`M${cx + c * outer * 1.08} ${cy + q * outer * 1.08}L${cx + c * (outer * 1.08 + 7)} ${cy + q * (outer * 1.08 + 7)}`);
+    if (hour % 2 === 0) {
       labels.push({
-        id: s.kind,
-        x: cx + Math.cos(mid) * (edge + 16),
-        y: cy + Math.sin(mid) * (edge + 32) - 26,
-        align: Math.cos(mid) < -0.12 ? "right" : Math.cos(mid) > 0.12 ? "left" : "center",
-        value: formatNumber(s.value),
-        text: s.text,
-        kind: s.kind,
+        id: `h${hour}`, x: cx + c * (outer * 1.08 + 12), y: cy + q * (outer * 1.08 + 22) - 11,
+        align: c > 0.5 ? "left" : c < -0.5 ? "right" : "center",
+        text: `${9 + hour}:00`, strong: true,
       });
     }
-    angle += span + gap;
-  });
-  spread(labels.filter((l) => l.align === "left"), "y", 44, rect.y, cy);
-  const digits = formatNumber(b.netMonthly).length;
+  }
+  const hourly = (b.netMonthly * 12) / (52 * 40);
+  const digits = formatNumber(hourly).length;
   labels.push({
-    id: "mid", x: cx, y: cy, big: true, n: b.netMonthly,
-    text: R - tube > 82 ? "yours, every month" : undefined,
+    id: "mid", x: cx, y: cy, big: true, n: hourly,
+    text: R - tube > 82 ? d.clock.hour : undefined,
     size: Math.min(outer * 0.42, ((R - tube) * 1.62) / (digits * 0.56)),
   });
-  return scene(dots, { labels });
+  return scene(dots, { labels, shapes: [{ d: ticks.join(""), kind: "ink", alpha: 0.7, stroke: true }] });
 }
 
 /* 2. The money map. Every strand keeps its colour from start to finish. */
-export function flowScene(rect: Rect, b: SalaryBreakdown): Scene {
+export function flowScene(rect: Rect, b: SalaryBreakdown, d: Dict): Scene {
   const vertical = rect.w < 560;
   const employee = b.totalEmployerContributionsMonthly > 0;
   const strands = [
@@ -239,18 +307,18 @@ export function flowScene(rect: Rect, b: SalaryBreakdown): Scene {
     vertical ? { id, x: c, y: m, value, text, kind } : { id, x: m, y: c - 24, value, text, kind, align: id === "start" ? "right" : "left" };
   const mean = (list: number[]) => list.reduce((a, v) => a + v, 0) / list.length;
   labels.push(
-    put("start", vertical ? m0 - 4 : ends[0] - 16, (Math.min(...start) + Math.max(...start)) / 2, formatNumber(total), employee ? "Company pays" : "Clients pay")
+    put("start", vertical ? m0 - 4 : ends[0] - 16, (Math.min(...start) + Math.max(...start)) / 2, formatNumber(total), employee ? d.word.companyPays : d.word.clientsPay)
   );
   const endAt = vertical ? ends[2] + 8 : ends[2] + 16;
   const saved = strands.filter((s) => s.kind === "epf" || s.kind === "boss");
   strands.forEach((s, i) => {
     if (s.kind === "epf" || s.kind === "boss") return;
-    const name = { keep: "Your account", tax: "Tax", other: "Deductions" }[s.kind as "keep" | "tax" | "other"];
+    const name = { keep: d.word.account, tax: d.word.tax, other: d.word.deductions }[s.kind as "keep" | "tax" | "other"];
     labels.push(put(s.kind, endAt, finish[i], formatNumber(s.value), name, s.kind));
   });
   if (saved.length) {
     labels.push(
-      put("saved", endAt, mean(saved.map((s) => finish[strands.indexOf(s)])), formatNumber(b.totalRetirementSavingsMonthly), "Retirement", "epf")
+      put("saved", endAt, mean(saved.map((s) => finish[strands.indexOf(s)])), formatNumber(b.totalRetirementSavingsMonthly), d.word.retirement, "epf")
     );
   }
   spread(labels.slice(1), vertical ? "x" : "y", vertical ? 78 : 50, vertical ? rect.x + 40 : rect.y, vertical ? rect.x + rect.w - 40 : rect.y + rect.h - 44);
@@ -301,7 +369,7 @@ export interface Tread {
  * so the area of the steps is the tax itself, to scale.
  */
 const TOP_RATE = 0.4;
-export function stairScene(rect: Rect, treads: Tread[], opts: { spare?: number; names?: boolean } = {}): Scene {
+export function stairScene(rect: Rect, treads: Tread[], d: Dict, opts: { spare?: number; names?: boolean } = {}): Scene {
   const spare = opts.spare ?? 0;
   const income = treads.reduce((s, t) => s + t.amount, 0);
   const span = income + spare;
@@ -344,7 +412,7 @@ export function stairScene(rect: Rect, treads: Tread[], opts: { spare?: number; 
     const y = floor - (t.rate / TOP_RATE) * h;
     line += `${line ? "L" : "M"}${x0} ${y}L${x1} ${y}`;
     const wide = x1 - x0;
-    const rateText = t.rate === 0 ? "Free" : formatShortPercent(t.rate, 0);
+    const rateText = t.rate === 0 ? d.word.free : formatShortPercent(t.rate, 0);
     let same = 0;
     for (let k = i; k < treads.length && treads[k].rate === t.rate; k++) same += treads[k].amount;
     if (X(from + same) - x0 > 32 && treads[i - 1]?.rate !== t.rate) {
@@ -353,13 +421,13 @@ export function stairScene(rect: Rect, treads: Tread[], opts: { spare?: number; 
     hot.push({
       id: `t${i}`, x: x0, y: rect.y, w: wide, h,
       title: `${t.name}, ${formatNumber(t.amount)}`,
-      lines: [{ kind: t.rate ? "tax" : "keep", text: t.rate ? `${rateText} = ${formatNumber(t.amount * t.rate)} tax` : "No tax" }],
+      lines: [{ kind: t.rate ? "tax" : "keep", text: t.rate ? d.taxOn(rateText, formatNumber(t.amount * t.rate)) : d.word.noTax }],
     });
     if (opts.names && t.name !== named) {
       let run = 0;
       for (let k = i; k < treads.length && treads[k].name === t.name; k++) run += treads[k].amount;
       const x2 = X(from + run);
-      if (x2 - x0 > t.name.length * 7) {
+      if (x2 - x0 > t.name.length * 8) {
         labels.push({ id: `n${i}`, x: (x0 + x2) / 2, y: floor + 28, text: t.name });
       }
       named = t.name;
@@ -367,7 +435,7 @@ export function stairScene(rect: Rect, treads: Tread[], opts: { spare?: number; 
     from += t.amount;
   });
   if (spare > 0 && X(span) - X(income) > 70) {
-    labels.push({ id: "spare", x: (X(income) + X(span)) / 2, y: floor + 6, text: "Room left" });
+    labels.push({ id: "spare", x: (X(income) + X(span)) / 2, y: floor + 6, text: d.word.room });
   }
   return scene(dots, { labels, hot, shapes: [{ d: line, kind: "ink", alpha: 0.95, stroke: true }] });
 }
@@ -376,27 +444,26 @@ export function taxDays(b: SalaryBreakdown): number {
   return Math.round(b.effectiveTaxRate * 365);
 }
 
-const MONTHS = [
-  ["Apr", 30], ["May", 31], ["Jun", 30], ["Jul", 31], ["Aug", 31], ["Sep", 30],
-  ["Oct", 31], ["Nov", 30], ["Dec", 31], ["Jan", 31], ["Feb", 28], ["Mar", 31],
-] as const;
+/** Days in each month of the tax year, which starts in April. */
+const LENGTHS = [30, 31, 30, 31, 31, 30, 31, 30, 31, 31, 28, 31];
+const monthIndex = (j: number) => (j + 3) % 12;
 
 /** The date tax is "paid off" when the tax year starts on 1 April. */
-export function taxFreedomDate(days: number): string {
+export function taxFreedomDate(days: number, d: Dict): string {
   let left = Math.max(1, days);
-  for (const [m, len] of MONTHS) {
-    if (left <= len) return `${left} ${m}`;
-    left -= len;
+  for (let j = 0; j < 12; j++) {
+    if (left <= LENGTHS[j]) return d.date(left, d.months[monthIndex(j)]);
+    left -= LENGTHS[j];
   }
-  return "31 Mar";
+  return d.date(31, d.months[2]);
 }
 
 /* 4. The year as 365 days, spent on each thing in turn. */
-export function yearScene(rect: Rect, b: SalaryBreakdown): Scene {
-  const segs = paySegs(b);
+export function yearScene(rect: Rect, b: SalaryBreakdown, d: Dict): Scene {
+  const segs = paySegs(b, d);
   const counts = apportion(segs.map((s) => s.value), 365);
   const kinds = segs.flatMap((s, i) => Array<DotKind>(counts[i]).fill(s.kind));
-  if (rect.w < rect.h) return monthBlocks(rect, kinds);
+  if (rect.w < rect.h) return monthBlocks(rect, kinds, d.months);
   const gutter = 40;
   const col = Math.min(26, (rect.w - gutter) / 31);
   const row = Math.min(col * 2, rect.h / 12);
@@ -405,12 +472,13 @@ export function yearScene(rect: Rect, b: SalaryBreakdown): Scene {
   const dots: DotTarget[] = [];
   const labels: SceneLabel[] = [];
   let day = 0;
-  MONTHS.forEach(([m, len], j) => {
+  LENGTHS.forEach((len, j) => {
+    const m = d.months[monthIndex(j)];
     labels.push({ id: m, x: x0 - 10, y: y0 + (j + 0.5) * row - 10, align: "right", text: m });
-    for (let d = 0; d < len; d++) {
+    for (let k = 0; k < len; k++) {
       dots.push({
         at: "spot",
-        x: x0 + (d + 0.5) * col,
+        x: x0 + (k + 0.5) * col,
         y: y0 + (j + 0.5) * row,
         r: Math.min(col * 0.42, row * 0.44),
         kind: kinds[day++] ?? "keep",
@@ -421,7 +489,7 @@ export function yearScene(rect: Rect, b: SalaryBreakdown): Scene {
 }
 
 /** On a tall screen the year is twelve small calendars, which keeps every day big enough to see. */
-function monthBlocks(rect: Rect, kinds: DotKind[]): Scene {
+function monthBlocks(rect: Rect, kinds: DotKind[], months: string[]): Scene {
   const pitch = Math.min(rect.w / 23, (rect.h - 4 * 26) / 23);
   const x0 = rect.x + (rect.w - pitch * 23) / 2;
   const tall = pitch * 6 + 26;
@@ -429,15 +497,16 @@ function monthBlocks(rect: Rect, kinds: DotKind[]): Scene {
   const dots: DotTarget[] = [];
   const labels: SceneLabel[] = [];
   let day = 0;
-  MONTHS.forEach(([m, len], j) => {
+  LENGTHS.forEach((len, j) => {
+    const m = months[monthIndex(j)];
     const x = x0 + (j % 3) * pitch * 8;
     const y = y0 + Math.floor(j / 3) * tall;
     labels.push({ id: m, x, y, align: "left", text: m });
-    for (let d = 0; d < len; d++) {
+    for (let k = 0; k < len; k++) {
       dots.push({
         at: "spot",
-        x: x + ((d % 7) + 0.5) * pitch,
-        y: y + 26 + (Math.floor(d / 7) + 0.5) * pitch,
+        x: x + ((k % 7) + 0.5) * pitch,
+        y: y + 26 + (Math.floor(k / 7) + 0.5) * pitch,
         r: pitch * 0.42,
         kind: kinds[day++] ?? "keep",
       });
@@ -486,7 +555,9 @@ export function columnScene(rect: Rect, cols: Column[], opts: { every?: number; 
       }
     });
     if (!opts.every || (i + (opts.from ?? 0)) % opts.every === 0) {
-      labels.push({ id: `l${c.id}`, x: cx, y: floor + 8, text: c.label, strong: c.mine });
+      const foot: SceneLabel = { id: `l${c.id}`, x: cx, y: floor + 8, text: c.label, strong: c.mine };
+      if (slot < 30 && i === cols.length - 1) Object.assign(foot, { x: rect.x + rect.w, align: "right" });
+      labels.push(foot);
     }
     if (c.cap) {
       labels.push({ id: `c${c.id}`, x: cx, y: floor - Math.ceil(n / wide) * pitch - 28, text: c.cap, strong: true });
@@ -496,7 +567,7 @@ export function columnScene(rect: Rect, cols: Column[], opts: { every?: number; 
     hot.push({
       id: c.id, x: cx - slot / 2, y: rect.y, w: slot, h: h + head,
       title: c.label,
-      lines: c.segs.map((s) => ({ kind: s.kind, text: `${s.text} ${formatNumber(s.value)}` })),
+      lines: c.segs.map((s) => ({ kind: s.kind, text: `${s.text} ${s.show ?? formatNumber(s.value)}` })),
     });
   });
   return scene(dots, { labels, hot });
@@ -593,8 +664,10 @@ export function packBubbles(rect: Rect, items: Array<{ id: string; value: number
   if (!items.length) return [];
   const max = Math.sqrt(items[0].value);
   const side = Math.sqrt((rect.w * rect.h) / items.length);
-  const big = Math.min(side * 0.62, rect.w * 0.3, rect.h * 0.34, 150);
-  const small = Math.min(46, big);
+  const big = Math.min(side * (side < 130 ? 0.46 : 0.62), rect.w * 0.3, rect.h * 0.34, 150);
+  // On tiny screens the circles shrink rather than run into each other
+  const small = Math.min(46, big, side * 0.4);
+  const gap = Math.min(22, side * 0.12);
   const cx = rect.x + rect.w / 2;
   const cy = rect.y + rect.h / 2;
   const list = items.map((it, i) => ({
@@ -614,7 +687,7 @@ export function packBubbles(rect: Rect, items: Array<{ id: string; value: number
         const dx = q.x - p.x || 0.01;
         const dy = q.y - p.y || 0.01;
         const dist = Math.hypot(dx, dy);
-        const over = p.r + q.r + 22 - dist;
+        const over = p.r + q.r + gap - dist;
         if (over <= 0) continue;
         p.x -= (dx / dist) * over * 0.5;
         p.y -= (dy / dist) * over * 0.5;
@@ -658,7 +731,9 @@ export interface WheelDate {
 export function wheelScene(rect: Rect, dates: WheelDate[]): Scene {
   const cx = rect.x + rect.w / 2;
   const cy = rect.y + rect.h / 2;
-  const R = Math.max(46, Math.min(rect.w / 2 - 116, rect.h / 2 - 50));
+  // Room beside the ring for the longest name, not counting vowel signs that sit on other letters
+  const longest = Math.max(0, ...dates.map((k) => k.text.replace(/\p{Mn}/gu, "").length));
+  const R = Math.max(40, Math.min(rect.w / 2 - Math.max(116, longest * 9 + 18), rect.h / 2 - 50));
   // Narrow screens stretch the ring, which gives the labels room
   const tall = Math.max(R, Math.min(rect.h / 2 - 34, R * 2.6));
   const next = dates[0]?.days ?? 0;

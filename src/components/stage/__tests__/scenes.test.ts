@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { upcomingDates } from "@/lib/dates";
 import { DEFAULT_PROFILE, salaryOf, withGross } from "@/lib/profile";
-import { apportion, columnScene, flowScene, ringScene, stairScene, taxFreedomDate, yearScene, type Scene } from "../scenes";
+import { DICTS, type Lang } from "@/lib/i18n";
+import { DEFAULT_TUNING, buildStage, stageIds } from "../../stages";
+import { apportion, clockScene, columnScene, flowScene, paydayScene, stairScene, taxFreedomDate, yearScene, type Scene } from "../scenes";
 
+const en = DICTS.en;
 const rect = { x: 0, y: 0, w: 800, h: 600 };
 const count = (s: Scene, kind: string) => s.dots.filter((d) => d.kind === kind).length;
 
@@ -16,17 +19,21 @@ describe("pictures match the money", () => {
     const b = salaryOf(withGross(DEFAULT_PROFILE, gross));
 
     it(`draws tax to scale at ${gross}`, () => {
-      const ring = ringScene(rect, b);
+      const day = paydayScene(rect, b, en);
+      expect(count(day, "keep") / day.dots.length).toBeCloseTo(b.takeHomeRatio, 2);
+      // Every dot lands inside the picture, and tax leaves before your share does
+      for (const dot of day.dots) if (dot.at === "spot") expect(dot.y).toBeGreaterThan(100);
+      const ring = clockScene(rect, b, en);
       expect(count(ring, "tax") / ring.dots.length).toBeCloseTo(b.effectiveTaxRate, 2);
 
-      const flow = flowScene(rect, b);
+      const flow = flowScene(rect, b, en);
       expect(count(flow, "keep") / flow.dots.length).toBeCloseTo(b.netMonthly / b.totalCtcMonthly, 2);
 
-      expect(yearScene(rect, b).dots).toHaveLength(365);
-      expect(yearScene({ ...rect, w: 340 }, b).dots).toHaveLength(365);
+      expect(yearScene(rect, b, en).dots).toHaveLength(365);
+      expect(yearScene({ ...rect, w: 340 }, b, en).dots).toHaveLength(365);
 
       // The steps are drawn against a 40% ceiling
-      const stairs = stairScene(rect, b.slabs.map((s) => ({ amount: s.monthlyTaxableInSlab, rate: s.rate, name: s.label })));
+      const stairs = stairScene(rect, b.slabs.map((s) => ({ amount: s.monthlyTaxableInSlab, rate: s.rate, name: s.label })), en);
       expect((count(stairs, "tax") / stairs.dots.length) * 0.4).toBeCloseTo(b.apitMonthly / b.taxableMonthly, 1);
     });
   }
@@ -41,14 +48,48 @@ describe("pictures match the money", () => {
 
 describe("dates", () => {
   it("counts tax days from 1 April", () => {
-    expect(taxFreedomDate(1)).toBe("1 Apr");
-    expect(taxFreedomDate(46)).toBe("16 May");
+    expect(taxFreedomDate(1, en)).toBe("1 Apr");
+    expect(taxFreedomDate(46, en)).toBe("16 May");
   });
 
   it("puts the soonest date first and rolls past ones to next year", () => {
-    const list = upcomingDates(new Date(2026, 11, 27), true);
+    const list = upcomingDates(new Date(2026, 11, 27), true, en);
     expect(list[0]).toMatchObject({ id: "q3", days: 50 });
     expect(list.every((d) => d.days >= 0 && d.days < 366)).toBe(true);
-    expect(upcomingDates(new Date(2026, 3, 1), false)[0]).toMatchObject({ id: "new", days: 0 });
+    expect(upcomingDates(new Date(2026, 3, 1), false, en)[0]).toMatchObject({ id: "new", days: 0 });
   });
+});
+
+describe("three languages", () => {
+  const script: Record<Lang, RegExp> = { en: /[A-Za-z]/, si: /[\u0D80-\u0DFF]/, ta: /[\u0B80-\u0BFF]/ };
+  // Names and units that stay in Latin letters everywhere
+  const shared = /EPF|ETF|API|PDF|PNG|JPG|WebP|Gemini|AI|LKR|MB|KB|T10|[kM]\b/g;
+  const today = new Date(2026, 11, 27);
+
+  for (const lang of Object.keys(DICTS) as Lang[]) {
+    const d = DICTS[lang];
+    it(`says every stage in ${lang}, with one bold part`, () => {
+      for (const gross of [60_000, 160_000, 400_000, 2_000_000]) {
+        for (const mode of ["employee", "foreign"] as const) {
+          const p = { ...withGross(DEFAULT_PROFILE, gross), mode };
+          const b = salaryOf(p);
+          for (const id of stageIds(p, b)) {
+            const view = buildStage(id, p, b, DEFAULT_TUNING, today, d);
+            expect(view.title.split("*"), `${id} title`).toHaveLength(3);
+            const words = [view.title, view.note ?? "", ...(view.legend ?? []).map((l) => l.text)];
+            expect(words.join(" "), id).not.toMatch(/undefined|NaN|Infinity/);
+            for (const text of words.filter(Boolean)) {
+              if (lang !== "en") expect(text.replace(shared, ""), id).not.toMatch(/[A-Za-z]/);
+            }
+            expect(view.title, id).toMatch(script[lang]);
+            for (const r of [rect, { x: 0, y: 0, w: 288, h: 260 }]) {
+              const s = view.scene(r);
+              expect(s.dots.length, id).toBeGreaterThan(20);
+              expect(JSON.stringify(s.dots.slice(0, 50)), id).not.toMatch(/null/);
+            }
+          }
+        }
+      }
+    });
+  }
 });

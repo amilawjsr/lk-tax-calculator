@@ -66,6 +66,9 @@ export function DotField({ scene, sceneId, forward }: { scene: Scene | null; sce
     let frame = 0;
     let last = 0;
     let restless = false;
+    let sceneStart = 0;
+    /** Seconds until the last waiting dot sets off */
+    let longest = 0;
     let awakeUntil = 0;
     const pointer = { x: -999, y: -999, tx: 0, ty: 0 };
 
@@ -85,8 +88,9 @@ export function DotField({ scene, sceneId, forward }: { scene: Scene | null; sce
       goal.ox = canvas.clientWidth / 2;
       goal.oy = canvas.clientHeight / 2;
       if (g.at === "spot") {
-        goal.x = g.x;
-        goal.y = g.y;
+        const held = g.from && !reduced.matches && t - sceneStart < (g.wait ?? 0) ? g.from : g;
+        goal.x = held.x;
+        goal.y = held.y;
       } else if (g.at === "ring") {
         const b = g.b + t * 0.55;
         const rad = g.R + Math.cos(b) * g.tube;
@@ -208,7 +212,7 @@ export function DotField({ scene, sceneId, forward }: { scene: Scene | null; sce
         }
       }
       // Still pictures stop drawing once settled, which spares the battery
-      if (!still && !document.hidden && (restless || now < awakeUntil)) frame = requestAnimationFrame(step);
+      if (!still && !document.hidden && (restless || now < awakeUntil || t < sceneStart + longest + 3)) frame = requestAnimationFrame(step);
     };
 
     const wake = () => {
@@ -220,12 +224,17 @@ export function DotField({ scene, sceneId, forward }: { scene: Scene | null; sce
 
     engine.current = {
       setScene(next, id, ahead) {
-        const changed = id !== lastId && lastId !== "";
+        const lastStart = lastId === "";
+        const changed = id !== lastId && !lastStart;
         lastId = id;
         target = next;
         restless = next.dots.some((d) => d.at !== "spot");
         shapes = next.shapes.map((s) => ({ ...s, path: new Path2D(s.d) }));
-        if (changed) shapeFade = 0;
+        if (changed || lastStart) {
+          shapeFade = 0;
+          sceneStart = performance.now() / 1000;
+          longest = next.dots.reduce((m, d) => Math.max(m, d.at === "spot" ? (d.wait ?? 0) : 0), 0);
+        }
         const cx = canvas.clientWidth / 2;
         const cy = canvas.clientHeight / 2;
         for (let i = dots.length; i < next.dots.length; i++) {
