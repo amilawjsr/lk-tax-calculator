@@ -2,22 +2,28 @@
 
 See where a Sri Lankan salary goes, rupee by rupee: income tax (APIT), EPF, ETF, what a raise is really worth, what Budget 2027 would change, and what to do about it. Everything runs in the browser.
 
-## How the page works
+## How it works
 
-One salary slider drives everything. The first five stages share a single canvas where each dot is a fixed number of rupees, and the same dots rearrange as you scroll.
+One screen at a time, with no page scroll. Tap anywhere to go on, tap the left edge to go back, or swipe, use the arrow keys, or flick the wheel. The bars at the top and the grid button jump to any stage. Hover over a chart, or press and hold on a phone, for exact figures.
+
+You can edit both ends of the dock: type what you earn, or type what you want to keep. All stages share one canvas, and the same dots fly from one picture to the next.
 
 | Stage | Question it answers |
 | --- | --- |
-| Your pay | What do I keep? |
-| Where it goes | How much is tax, and how much is my own EPF? |
-| The bands | Why is my top rate not my real rate? Ring area is band width, and the share of red dots in a ring is its rate |
-| In days | How long do I work for tax each year? |
-| Employer cost | What do I cost the company? |
-| The next rupee | What is a raise worth? What must I ask for to take home X? Job or contract? |
-| What is coming | Budget 2027, ten years of raises against inflation, EPF growth |
-| The whole year | Bonus, interest, rent, freelance, foreign clients, dividends, gains, solar and charity, and what is left to pay |
-| What to do | Actions ranked by yearly value, each one a before and after run of the engine |
-| Questions | Direct answers, tax dates and sources |
+| What you keep | How much of my pay is mine? |
+| Money map | Where does every rupee the company spends end up? |
+| Tax bands | Why is my top rate not my real rate? The area of the steps is the tax |
+| Your year in days | How long do I work for tax? |
+| Your next 100 | What happens to the next rupees I earn? |
+| Raises | What is a raise worth after tax and inflation? |
+| Job or contract | What does the same money become under each contract? |
+| Budget 2027 | What would the proposal give me? |
+| Ten years | Will my pay buy more or less? |
+| Retirement | What could EPF and ETF grow to? Assumes 9% a year from a zero balance |
+| Living costs | When in the month is my life paid for? |
+| All your income | Bonus, rent, interest, freelance, foreign work, dividends, gains, reliefs, and what is left to pay |
+| What to do | Actions sized by yearly value, each a before and after run of the engine |
+| Tax dates | What is due next? |
 
 ## Rules used
 
@@ -50,7 +56,9 @@ One salary slider drives everything. The first five stages share a single canvas
 - `src/lib/tax-engine.ts` is the monthly salary engine.
 - `src/lib/profile.ts` covers the full year, planning and projections.
 - `src/lib/moves.ts` ranks the actions.
-- `src/components/stage/` is the dot canvas and its five scenes.
+- `src/components/stages.tsx` has the words and picture for each stage.
+- `src/components/stage/` is the dot canvas and the layouts it moves between.
+- `src/app/globals.css` and `THEMES` in `src/components/hooks.ts` hold the six colour themes.
 
 ## Development
 

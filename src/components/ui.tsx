@@ -2,7 +2,8 @@
 
 import React, { useId, useState } from "react";
 import { formatNumber } from "@/lib/formatters";
-import { useSeen, useTween } from "./hooks";
+import { useTween } from "./hooks";
+import type { DotKind } from "./stage/scenes";
 
 /** A number that rolls to its new value. Screen readers get the final figure only. */
 export function Num({ value, prefix = "" }: { value: number; prefix?: string }) {
@@ -21,12 +22,9 @@ export function Num({ value, prefix = "" }: { value: number; prefix?: string }) 
   );
 }
 
-export function Lkr({ value }: { value: number }) {
-  return <Num value={value} prefix={"LKR\u00a0"} />;
-}
-
-export function Swatch({ kind }: { kind: "keep" | "tax" | "epf" | "boss" | "other" | "ink" }) {
-  const style: Record<string, string> = {
+export function Swatch({ kind }: { kind: DotKind }) {
+  const style: Record<DotKind, string> = {
+    ghost: "bg-mute opacity-55",
     keep: "bg-keep",
     tax: "bg-tax",
     epf: "bg-epf",
@@ -65,10 +63,10 @@ export function Slider({
     <div>
       {!hideLabel && (
         <div className="flex items-baseline justify-between gap-4">
-          <label htmlFor={id} className="text-soft">
+          <label htmlFor={id} className="whitespace-nowrap text-soft">
             {label}
           </label>
-          <span className="text-xl font-medium">{display}</span>
+          <span className="font-semibold">{display}</span>
         </div>
       )}
       <input
@@ -195,34 +193,5 @@ export function Choice<T extends string>({
         </button>
       ))}
     </div>
-  );
-}
-
-/** Flags its content once it scrolls into view, which starts the CSS growth animations. */
-export function Seen({ children, className = "" }: { children: React.ReactNode; className?: string }) {
-  const { ref, seen } = useSeen<HTMLDivElement>();
-  return (
-    <div ref={ref} data-seen={seen} className={className}>
-      {children}
-    </div>
-  );
-}
-
-export function Chapter({
-  id,
-  night,
-  children,
-}: {
-  id: string;
-  night?: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <section
-      id={id}
-      className={`relative scroll-mt-0 bg-ground px-5 py-24 text-ink sm:px-10 md:py-36 ${night ? "night" : ""}`}
-    >
-      <div className="mx-auto max-w-6xl">{children}</div>
-    </section>
   );
 }
