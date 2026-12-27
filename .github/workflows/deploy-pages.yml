@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  schedule:
+    # Once a day, so prices, forecasts and exchange rates stay current
+    - cron: "23 1 * * *"
 
 permissions:
   contents: read
@@ -24,6 +27,7 @@ jobs:
           node-version: "22"
           cache: "npm"
       - run: npm ci
+      - run: npm run data
       - run: npm test
       - run: npm run build
         env:

@@ -6,7 +6,7 @@ export function Logo() {
         <path className="logo-keep" d="M5.3 47.75H21.75V34.75H38.75V21.75H61.26A31 31 0 1 0 5.3 47.75Z" />
         <path className="logo-tax" d="M8.53 52.25H26.25V39.25H43.25V26.25H62.46A31 31 0 0 1 8.53 52.25Z" />
       </svg>
-      <span className="whitespace-nowrap">LK Tax</span>
+      <span className="whitespace-nowrap max-[359px]:sr-only">LK Tax</span>
     </span>
   );
 }
