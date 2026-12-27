@@ -285,6 +285,10 @@ body {
 .controls > :has(.range) {
   flex: 1;
 }
+.controls:has([role="group"]):has(.range) {
+  flex-direction: column;
+  gap: 0.25rem;
+}
 @media (max-width: 639px) {
   .note {
     max-width: none;
@@ -335,6 +339,11 @@ body {
   }
 }
 @media (max-height: 480px) {
+  .words:has(.controls) .display {
+    font-size: calc(1.45rem * var(--size, 1));
+  }
+  .words:has([role="group"], .range) .note,
+  .words:has(.controls input[type="text"]) ul,
   .words:has(.range) ul {
     display: none;
   }
@@ -416,6 +425,80 @@ body {
 .icon:hover {
   background: var(--lift);
 }
+/* Five chapters across the top. The open one is wider, and the only one named on a phone */
+.chapter {
+  flex: 1;
+  min-width: 0;
+  transition: flex-grow 0.6s var(--ease-out-soft);
+}
+.chapter[data-here="true"] {
+  flex-grow: 2.4;
+}
+.chapter-name {
+  display: none;
+  max-width: 100%;
+  overflow: hidden;
+  padding-bottom: 0.35rem;
+  margin-top: -0.55rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  color: var(--soft);
+  cursor: pointer;
+}
+.chapter[data-here="true"] .chapter-name {
+  color: var(--ink);
+  font-weight: 600;
+}
+@media (min-width: 900px) and (min-height: 601px) {
+  .chapter-name {
+    display: block;
+  }
+}
+.chapter-name:hover {
+  color: var(--ink);
+}
+
+/* Every language in view, each in its own script, one tap apart */
+.langs {
+  display: flex;
+  margin-right: 0.25rem;
+}
+.langs button {
+  display: grid;
+  place-items: center;
+  min-width: 2.1rem;
+  height: 2.75rem;
+  cursor: pointer;
+  color: var(--soft);
+  line-height: 1;
+}
+.langs button > span {
+  display: grid;
+  place-items: center;
+  height: 2rem;
+  min-width: 2.1rem;
+  padding: 0 0.5rem;
+  border-radius: 999px;
+  transition: background-color 0.3s;
+}
+.langs button:hover {
+  color: var(--ink);
+}
+.langs [aria-pressed="true"] {
+  color: var(--ink);
+  font-weight: 600;
+}
+.langs [aria-pressed="true"] > span {
+  background: var(--lift);
+}
+@media (min-width: 640px) {
+  .langs button > span {
+    padding: 0 0.9rem;
+  }
+}
+
 .pill {
   align-self: flex-start;
   display: inline-flex;

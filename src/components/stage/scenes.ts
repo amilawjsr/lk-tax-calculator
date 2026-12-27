@@ -1,6 +1,7 @@
 import { formatNumber, formatShortPercent } from "@/lib/formatters";
 import type { Dict } from "@/lib/i18n";
 import type { SalaryBreakdown } from "@/lib/tax-engine";
+import type { PlaceId } from "@/lib/world";
 
 /** What a dot is. The canvas maps each to a theme colour. */
 export type DotKind = "tax" | "epf" | "other" | "keep" | "boss" | "ink" | "ghost";
@@ -54,6 +55,7 @@ export interface SceneLabel {
   count?: { wait: number; time: number };
   size?: number;
   strong?: boolean;
+  flag?: PlaceId;
 }
 
 export interface Hot {
@@ -606,6 +608,76 @@ export function barScene(rect: Rect, rows: Column[]): Scene {
     if (c.cap) labels.push({ id: `c${c.id}`, x: rect.x + rect.w, y: top, align: "right", text: c.cap });
   });
   return scene(dots, { labels });
+}
+
+let pen: CanvasRenderingContext2D | null = null;
+/** How wide a label will be, in the page's own font. A plain guess where there is no page. */
+function textWidth(text: string): number {
+  if (typeof document === "undefined") return text.length * 8;
+  pen ??= document.createElement("canvas").getContext("2d");
+  if (!pen) return text.length * 8;
+  pen.font = `500 ${window.innerWidth < 640 ? 14.4 : 16}px ${getComputedStyle(document.body).fontFamily}`;
+  return pen.measureText(text).width;
+}
+
+export interface Row {
+  id: PlaceId;
+  name: string;
+  /** Fuller name, for the pop-up */
+  title?: string;
+  segs: Seg[];
+  cap: string;
+}
+
+/**
+ * Countries ranked in rows, best at the top. Where the screen is too short for all of them,
+ * it keeps the top ones and always `mine`, each still numbered with its true place.
+ */
+export function rankScene(rect: Rect, all: Row[], mine: PlaceId, capW: number, most = 99): Scene {
+  const fit = Math.max(3, Math.min(most, Math.floor(rect.h / 21)));
+  const ranked = all.map((row, i) => ({ ...row, place: i + 1 }));
+  const at = ranked.findIndex((r) => r.id === mine);
+  const rows = at >= fit ? [...ranked.slice(0, fit - 1), ranked[at]] : ranked.slice(0, fit);
+  const slot = Math.min(rect.h / rows.length, 52);
+  const top = rect.y + (rect.h - slot * rows.length) / 2;
+  const nameW = Math.min(rect.w * 0.55, 66 + Math.max(...rows.map((r) => textWidth(r.name))));
+  const barW = Math.max(60, rect.w - nameW - capW);
+  const totals = rows.map((r) => r.segs.reduce((s, x) => s + Math.max(0, x.value), 0));
+  const max = Math.max(...totals, 1e-9);
+  const thick = Math.min(slot * 0.62, 26);
+  const area = totals.reduce((s, t) => s + (t / max) * barW * thick, 0);
+  const deep = Math.max(1, Math.round(thick / Math.sqrt(area / DOTS)));
+  const pitch = thick / deep;
+  const long = Math.max(1, Math.floor(barW / pitch));
+  const dots: DotTarget[] = [];
+  const labels: SceneLabel[] = [];
+  const hot: Hot[] = [];
+  rows.forEach((row, i) => {
+    const mid = top + (i + 0.5) * slot;
+    const counts = apportion(row.segs.map((s) => Math.max(0, s.value)), Math.round((totals[i] / max) * long * deep));
+    let k = 0;
+    row.segs.forEach((s, j) => {
+      for (let c = 0; c < counts[j]; c++, k++) {
+        dots.push({
+          at: "spot",
+          x: rect.x + nameW + (Math.floor(k / deep) + 0.5) * pitch,
+          y: mid - thick / 2 + ((k % deep) + 0.5) * pitch,
+          r: pitch * 0.41,
+          kind: s.kind,
+        });
+      }
+    });
+    const strong = row.id === mine;
+    labels.push({ id: `p${row.id}`, x: rect.x + 20, y: mid - 11, align: "right", text: String(row.place), strong });
+    labels.push({ id: `l${row.id}`, x: rect.x + 27, y: mid - 11, align: "left", text: row.name, flag: row.id, strong });
+    labels.push({ id: `c${row.id}`, x: rect.x + rect.w, y: mid - 11, align: "right", text: row.cap, strong });
+    hot.push({
+      id: row.id, x: rect.x, y: mid - slot / 2, w: rect.w, h: slot,
+      title: row.title ?? row.name,
+      lines: row.segs.map((s) => ({ kind: s.kind, text: `${s.text} ${s.show ?? formatNumber(s.value)}` })),
+    });
+  });
+  return scene(dots, { labels, hot });
 }
 
 /** Whole units in a block, such as the next hundred rupees or the thirty days of a month. */

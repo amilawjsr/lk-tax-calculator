@@ -63,7 +63,7 @@ describe("dates", () => {
 describe("three languages", () => {
   const script: Record<Lang, RegExp> = { en: /[A-Za-z]/, si: /[\u0D80-\u0DFF]/, ta: /[\u0B80-\u0BFF]/ };
   // Names and units that stay in Latin letters everywhere
-  const shared = /EPF|ETF|API|PDF|PNG|JPG|WebP|Gemini|AI|LKR|MB|KB|T10|[kM]\b/g;
+  const shared = /EPF|ETF|API|PDF|PNG|JPG|WebP|Gemini|AI|LKR|AUD|MB|KB|T10|[kM]\b/g;
   const today = new Date(2026, 11, 27);
 
   for (const lang of Object.keys(DICTS) as Lang[]) {

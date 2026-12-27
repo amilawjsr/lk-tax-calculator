@@ -191,7 +191,7 @@ export function Choice<T extends string>({
   onChange: (v: T) => void;
 }) {
   return (
-    <div role="group" aria-label={label} className="flex flex-wrap gap-x-6 gap-y-1">
+    <div role="group" aria-label={label} className="flex flex-wrap gap-x-4 gap-y-1 sm:gap-x-6">
       {options.map((o) => (
         <button
           key={o.id}

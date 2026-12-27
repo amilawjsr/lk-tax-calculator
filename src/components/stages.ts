@@ -14,6 +14,26 @@ import {
 } from "@/lib/profile";
 import type { SalaryBreakdown } from "@/lib/tax-engine";
 import {
+  ALL,
+  askFor,
+  atTheBank,
+  country,
+  home,
+  outcome,
+  priceYears,
+  pricesAhead,
+  pricesNow,
+  rankPlaces,
+  REGIONS,
+  samePay,
+  typicalPay,
+  type CountryId,
+  type Outcome,
+  type PlaceId,
+  type Priority,
+  type Region,
+} from "@/lib/world";
+import {
   apportion,
   barScene,
   blockScene,
@@ -24,6 +44,7 @@ import {
   monthScene,
   packBubbles,
   paydayScene,
+  rankScene,
   stairScene,
   taxDays,
   taxFreedomDate,
@@ -38,31 +59,57 @@ import {
 
 export type StageId = keyof Dict["stage"];
 
-/** The stages in order, in the four parts named by `groups` in the dictionaries. */
+/** The stages in order, in the five parts named by `groups` in the dictionaries. */
 export const PARTS: StageId[][] = [
   ["payday", "map", "bands", "clock", "days"],
   ["next", "ladder", "raise", "contract"],
   ["budget", "decade", "pot", "living"],
+  ["taxes", "worth", "inflation", "prices", "best", "offer"],
   ["year", "moves", "dates"],
 ];
 
 /** Things you can change that are not part of the pay itself. */
 export interface Tuning {
+  /** How fast prices are rising now */
   inflation: number;
+  /** How fast they rise on average over the years ahead */
+  longPrices: number;
+  region: Region;
+  priority: Priority;
+  /** Pay abroad, against the average there */
+  level: number;
+  place: PlaceId;
+  /** A yearly offer in local money. Until one is typed, the average there */
+  offer: number | null;
   raise: number;
   /** Share of take-home that goes on living */
   living: number;
   picked: string | null;
 }
 
-export const DEFAULT_TUNING: Tuning = { inflation: 0.06, raise: 0.08, living: 0.6, picked: null };
+export const DEFAULT_TUNING: Tuning = {
+  inflation: pricesNow("LK").rate / 100,
+  longPrices: Number((pricesAhead("LK") / 100).toFixed(3)),
+  raise: 0.08,
+  living: 0.6,
+  picked: null,
+  region: "popular",
+  priority: "balanced",
+  level: 1,
+  place: "LK",
+  offer: null,
+};
+
+/** Where an offer can come from: the chosen country, or a well-known one while Sri Lanka is chosen. */
+export const offerPlace = (t: Tuning): CountryId => (t.place === "LK" ? "AU" : t.place);
+export const offerOf = (t: Tuning) => t.offer ?? Math.round(typicalPay(offerPlace(t), 1));
 
 export interface StageView {
   /** `*stars*` mark the bold part */
   title: string;
   note?: string;
   legend?: Array<{ kind: DotKind; text: string }>;
-  controls?: Array<"mode" | "inflation" | "raise" | "living" | "extras" | "share" | "story">;
+  controls?: Array<"mode" | "inflation" | "longPrices" | "region" | "priority" | "level" | "place" | "offer" | "raise" | "living" | "extras" | "share" | "story">;
   scene: (rect: Rect) => Scene;
   bubbles?: (rect: Rect) => Bubble[];
   moves?: Move[];
@@ -78,6 +125,17 @@ function rough(v: number, d: Dict): string {
   if (v >= 1_000_000) return d.million((v / 1_000_000).toFixed(v >= 10_000_000 ? 0 : 1));
   const step = 10 ** Math.max(0, Math.floor(Math.log10(Math.max(1, v))) - 1);
   return n(Math.round(v / step) * step);
+}
+
+const times = (v: number) => (v >= 9.95 ? v.toFixed(0) : String(Number(v.toFixed(1))));
+/** Names the place whose local taxes were used, where they differ inside a country. */
+export const placeTitle = (id: PlaceId, d: Dict) => (id in d.where ? `${d.place[id]}, ${d.where[id as keyof Dict["where"]]}` : d.place[id]);
+const inRegion = (id: PlaceId, region: Region) => (REGIONS[region] as PlaceId[]).includes(id);
+
+/** Three figures are as exact as these comparisons get. */
+function roundTo3(v: number): number {
+  const step = 10 ** Math.max(0, Math.floor(Math.log10(Math.max(1, v))) - 2);
+  return Math.round(v / step) * step;
 }
 
 export function stageIds(p: Profile, salary: SalaryBreakdown): StageId[] {
@@ -274,7 +332,7 @@ export function buildStage(
 
     case "decade": {
       const points = projectHorizon(p, {
-        raise: t.raise, inflation: t.inflation, switchYear: null, switchBump: 0, epfReturn: EPF_RETURN, livingCosts: 0,
+        raise: t.raise, inflation: t.longPrices, switchYear: null, switchBump: 0, epfReturn: EPF_RETURN, livingCosts: 0,
       });
       const change = points[points.length - 1].real / Math.max(1, b.netMonthly) - 1;
       const size = pct(Math.abs(change), 0);
@@ -283,7 +341,7 @@ export function buildStage(
         title: Math.abs(change) < 0.015 ? d.decade.same : change > 0 ? d.decade.more(size) : d.decade.less(size),
         note: d.decade.note,
         legend: legend(["keep", d.decade.real], ["ghost", d.decade.prices]),
-        controls: ["raise", "inflation"],
+        controls: ["raise", "longPrices"],
         scene: (r) =>
           columnScene(
             r,
@@ -300,12 +358,12 @@ export function buildStage(
 
     case "pot": {
       const points = projectHorizon(p, {
-        raise: t.raise, inflation: t.inflation, switchYear: null, switchBump: 0, epfReturn: EPF_RETURN, livingCosts: 0, years: POT_YEARS,
+        raise: t.raise, inflation: t.longPrices, switchYear: null, switchBump: 0, epfReturn: EPF_RETURN, livingCosts: 0, years: POT_YEARS,
       });
       const end = points[POT_YEARS];
       return {
         title: d.pot.title(POT_YEARS, rough(end.pot, d)),
-        note: d.pot.note(rough(end.pot / Math.pow(1 + t.inflation, POT_YEARS), d), pct(EPF_RETURN)),
+        note: d.pot.note(rough(end.pot / Math.pow(1 + t.longPrices, POT_YEARS), d), pct(EPF_RETURN)),
         legend: legend(["epf", d.pot.paid], ["keep", d.pot.interest]),
         controls: ["raise"],
         scene: (r) =>
@@ -331,6 +389,158 @@ export function buildStage(
         legend: legend(["ink", d.living.living], ["keep", d.living.save, left]),
         controls: ["living"],
         scene: (r) => monthScene(r, day),
+      };
+    }
+
+    case "taxes": {
+      const mine = home(b);
+      const moved = ALL.map((c) => outcome(c, samePay(c, b.grossMonthly)));
+      const beaten = moved.filter((o) => o.share < mine.share).length;
+      const rows = [mine, ...moved.filter((o) => inRegion(o.id, t.region))].sort((x, y) => y.share - x.share);
+      return {
+        title: beaten ? d.taxes.title(beaten, ALL.length) : d.taxes.none(ALL.length),
+        note: d.taxes.note,
+        legend: legend(["keep", w.keep], ["tax", w.tax], ["epf", d.world.social]),
+        controls: ["region"],
+        scene: (r) =>
+          rankScene(
+            r,
+            rows.map((o) => {
+              const all = o.keep + o.tax + o.social;
+              const part = (kind: DotKind, v: number, text: string): Seg => ({ kind, text, value: v / all, show: pct(v / all) });
+              return {
+                id: o.id, name: d.place[o.id], title: placeTitle(o.id, d), cap: pct(o.share, 0),
+                segs: [part("keep", o.keep, w.keep), part("tax", o.tax, w.tax), part("epf", o.social, d.world.social)],
+              };
+            }),
+            "LK",
+            48
+          ),
+      };
+    }
+
+    case "worth": {
+      const mine = home(b);
+      const rows: Outcome[] = [mine, ...REGIONS[t.region].map((c) => outcome(c, typicalPay(c, t.level)))].sort((x, y) => y.keep - x.keep);
+      const top = rows[0];
+      return {
+        title: top.id === "LK" ? d.worth.none : d.worth.title(d.place[top.id], times(top.keep / b.netMonthly)),
+        note: d.worth.note,
+        legend: legend(["keep", w.keep], ["tax", w.tax], ["epf", d.world.social]),
+        controls: ["region", "level"],
+        scene: (r) =>
+          rankScene(
+            r,
+            rows.map((o) => ({
+              id: o.id, name: d.place[o.id], title: placeTitle(o.id, d), cap: formatCompactLKR(Math.round(o.keep / 1000) * 1000),
+              segs: segs(["keep", o.keep, w.keep], ["tax", o.tax, w.tax], ["epf", o.social, d.world.social]),
+            })),
+            "LK",
+            56
+          ),
+      };
+    }
+
+    case "inflation": {
+      const mine = pricesNow("LK");
+      const period = (c: PlaceId) => {
+        const { month, year } = pricesNow(c);
+        return month ? `${d.months[Number(month.slice(5)) - 1]} ${month.slice(0, 4)}` : String(year);
+      };
+      const places: PlaceId[] = ["LK", ...REGIONS[t.region]];
+      const known = priceYears("LK", 0).some((y) => y.forecast);
+      const rows = places.map((c) => ({ id: c, now: pricesNow(c).rate, ahead: pricesAhead(c) })).sort((x, y) => x.now - y.now);
+      const when = period("LK");
+      return {
+        title: d.inflation.title(pct(mine.rate / 100)),
+        note: known ? d.inflation.note(when) : d.inflation.noForecast(when),
+        controls: ["region"],
+        scene: (r) =>
+          rankScene(
+            r,
+            rows.map((o) => ({
+              id: o.id, name: d.place[o.id], title: placeTitle(o.id, d),
+              cap: known ? `${pct(o.now / 100)} \u2192 ${pct(o.ahead / 100)}` : pct(o.now / 100),
+              segs: [{ kind: "tax", value: o.now, text: d.inflation.now, show: `${pct(o.now / 100)} (${period(o.id)})` }],
+            })),
+            "LK",
+            known ? 112 : 52
+          ),
+      };
+    }
+
+    case "prices": {
+      const from = 2020;
+      const list = priceYears(t.place, from + 1);
+      const now = today?.getFullYear() ?? list[list.length - 1].year;
+      const cols = [{ year: from, rate: 0, forecast: false, cost: 100 }];
+      for (const y of list) cols.push({ ...y, cost: cols[cols.length - 1].cost * (1 + y.rate / 100) });
+      const current = cols.find((c) => c.year === now) ?? cols[cols.length - 1];
+      return {
+        title: d.prices.title(d.place[t.place], from, n(current.cost)),
+        note: d.prices.note,
+        legend: cols.some((c) => c.forecast) ? legend(["tax", d.prices.past], ["ghost", d.prices.ahead]) : undefined,
+        controls: ["place"],
+        scene: (r) =>
+          columnScene(
+            r,
+            cols.map((c) => ({
+              id: String(c.year),
+              label: r.w < 480 ? `'${String(c.year).slice(2)}` : String(c.year),
+              mine: c === current,
+              cap: c.year === from ? undefined : pct(c.rate / 100, r.w < 480 ? 0 : 1),
+              segs: [{ kind: c.forecast ? "ghost" : "tax", value: c.cost, text: d.prices.cost, show: `${n(c.cost)}${c.year === from ? "" : `. ${d.prices.rose} ${pct(c.rate / 100)}`}` }],
+            }))
+          ),
+      };
+    }
+
+    case "best": {
+      const rows = rankPlaces(t.priority, t.level, home(b));
+      const top = rows[0];
+      const pay = d.best;
+      return {
+        title: top.id === "LK" ? pay.stay : pay.title(d.place[top.id]),
+        note: pay.note(pct(top.share, 0), times(top.keep / b.netMonthly), pct(pricesAhead(top.id) / 100)),
+        legend: legend(["keep", pay.pay], ["epf", pay.tax], ["ink", pay.prices]),
+        controls: ["priority", "level"],
+        scene: (r) =>
+          rankScene(
+            r,
+            rows.map((o) => ({
+              id: o.id, name: d.place[o.id], title: placeTitle(o.id, d), cap: n(o.total),
+              segs: [
+                { kind: "keep", value: o.points.pay, text: pay.pay },
+                { kind: "epf", value: o.points.tax, text: pay.tax },
+                { kind: "ink", value: o.points.prices, text: pay.prices },
+              ],
+            })),
+            "LK",
+            40,
+            12
+          ),
+      };
+    }
+
+    case "offer": {
+      const place = offerPlace(t);
+      const gross = offerOf(t);
+      const there = outcome(place, gross);
+      const ratio = there.keep / b.netMonthly;
+      const money = (v: number) => `${country(place).currency}\u00a0${n(roundTo3(v))}`;
+      const o = d.offer;
+      const bank = atTheBank(place, gross) * there.share;
+      return {
+        title: ratio > 1.05 ? o.more(times(ratio)) : ratio >= 0.95 ? o.same : o.less(pct(1 - ratio, 0)),
+        note: o.note(money(askFor(place, b.netMonthly)), money(typicalPay(place, 1))),
+        legend: legend(["keep", w.keep], ["tax", w.tax], ["epf", d.world.social]),
+        controls: ["place", "offer"],
+        scene: (r) =>
+          barScene(r, [
+            { id: "here", label: o.here, cap: o.aMonth(n(b.netMonthly)), segs: segs(["keep", b.netMonthly, w.keep], ["tax", b.apitMonthly, w.tax], ["epf", b.employeeEpfMonthly, d.world.social]) },
+            { id: "there", label: o.there, cap: o.aMonth(n(there.keep)), segs: segs(["keep", there.keep, w.keep], ["tax", there.tax, w.tax], ["epf", there.social, d.world.social]) },
+            { id: "bank", label: o.bank, cap: o.aMonth(n(bank)), segs: segs(["keep", bank, w.keep]) },
+          ]),
       };
     }
 

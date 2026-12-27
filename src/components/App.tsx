@@ -7,11 +7,13 @@ import { DEFAULT_PROFILE, grossForNet, grossOf, salaryOf, withGross, type Profil
 import { decodeProfile, encodeProfile } from "@/lib/share";
 import { DetailsSheet, type DetailsTab } from "./DetailsSheet";
 import { LANGUAGES, type Dict, type Lang } from "@/lib/i18n";
+import { country, type PlaceId } from "@/lib/world";
 import { Logo } from "./Logo";
 import { THEMES, useCount, useLang, useRect, useTheme, useToday } from "./hooks";
 import { DotField } from "./stage/DotField";
 import type { Hot, SceneLabel } from "./stage/scenes";
-import { buildStage, DEFAULT_TUNING, PARTS, stageIds, type StageId, type Tuning } from "./stages";
+import { Flag, PlacePicker } from "./Place";
+import { buildStage, DEFAULT_TUNING, offerOf, offerPlace, PARTS, stageIds, type StageId, type Tuning } from "./stages";
 import { Choice, MoneyInput, Num, Rich, SalarySlider, Slider, Swatch } from "./ui";
 
 /** Seconds each stage stays up while the story plays by itself. Payday needs time to pour. */
@@ -170,6 +172,12 @@ export function App() {
   };
 
   const tune = (patch: Partial<Tuning>) => setTuning((t) => ({ ...t, ...patch }));
+  /** A country in a ranking opens its own page: its price history, or an offer from there */
+  const openPlace = (place: PlaceId) => {
+    if (place === "LK" && id !== "inflation") return;
+    tune({ place, offer: null });
+    goTo(ids.indexOf(id === "inflation" ? "prices" : "offer"));
+  };
   const link = () => `${window.location.origin}${window.location.pathname}#${encodeProfile(profile)}`;
 
   return (
@@ -186,25 +194,42 @@ export function App() {
         <DotField scene={scene} sceneId={`${id}-${take}`} forward={at.forward} />
 
         <header className="relative z-10 px-4 pt-3 sm:px-8">
-          <nav aria-label={d.ui.stages} className="flex gap-1">
-            {ids.map((s, i) => (
-              <button
-                key={s}
-                type="button"
-                onClick={() => goTo(i)}
-                aria-label={d.stage[s]}
-                aria-current={i === index ? "step" : undefined}
-                className={`group h-6 min-w-0 flex-1 cursor-pointer ${PARTS.some((p, k) => k > 0 && p[0] === s) ? "ml-1.5 sm:ml-3" : ""}`}
-              >
-                <span className="block h-[3px] overflow-hidden rounded-full bg-line transition-transform group-hover:scale-y-200">
-                  <span
-                    key={playing && i === index ? "run" : "rest"}
-                    className={`block h-full origin-left bg-ink ${playing && i === index ? "filling" : "glide"} ${i <= index ? "" : "scale-x-0"}`}
-                    style={{ "--time": `${hold}s` } as React.CSSProperties}
-                  />
-                </span>
-              </button>
-            ))}
+          <nav aria-label={d.ui.stages} className="flex gap-2 sm:gap-5">
+            {PARTS.map((part, k) => {
+              const steps = part.filter((s) => ids.includes(s));
+              const here = steps.includes(id);
+              return (
+                <div key={part[0]} className="chapter" data-here={here}>
+                  <div className="flex gap-[3px] sm:gap-1">
+                    {steps.map((s) => {
+                      const i = ids.indexOf(s);
+                      return (
+                        <button
+                          key={s}
+                          type="button"
+                          onClick={() => goTo(i)}
+                          aria-label={d.stage[s]}
+                          title={d.stage[s]}
+                          aria-current={i === index ? "step" : undefined}
+                          className="group h-5 min-w-0 flex-1 cursor-pointer"
+                        >
+                          <span className="block h-[3px] overflow-hidden rounded-full bg-line transition-transform group-hover:scale-y-200">
+                            <span
+                              key={playing && i === index ? "run" : "rest"}
+                              className={`block h-full origin-left bg-ink ${playing && i === index ? "filling" : "glide"} ${i <= index ? "" : "scale-x-0"}`}
+                              style={{ "--time": `${hold}s` } as React.CSSProperties}
+                            />
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <button type="button" onClick={() => goTo(ids.indexOf(steps[0]))} className="chapter-name">
+                    {d.groups[k]}
+                  </button>
+                </div>
+              );
+            })}
           </nav>
           <div className="flex items-center justify-between">
             <Logo />
@@ -246,8 +271,43 @@ export function App() {
                     );
                   if (c === "inflation")
                     return (
-                      <Slider key={c} label={d.ui.prices} min={0} max={20} step={0.5} value={tuning.inflation * 100}
+                      <Slider key={c} label={d.ui.prices} min={0} max={20} step={0.1} value={tuning.inflation * 100}
                         display={pct(tuning.inflation)} onChange={(v) => tune({ inflation: v / 100 })} />
+                    );
+                  if (c === "longPrices")
+                    return (
+                      <Slider key={c} label={d.ui.prices} min={0} max={20} step={0.1} value={tuning.longPrices * 100}
+                        display={pct(tuning.longPrices)} onChange={(v) => tune({ longPrices: v / 100 })} />
+                    );
+                  if (c === "region")
+                    return (
+                      <Choice key={c} label={d.world.region} value={tuning.region} onChange={(region) => tune({ region })}
+                        options={(["popular", "europe", "asia"] as const).map((r) => ({ id: r, text: d.world.regions[r] }))} />
+                    );
+                  if (c === "priority")
+                    return (
+                      <Choice key={c} label={d.world.priority} value={tuning.priority} onChange={(priority) => tune({ priority })}
+                        options={(["balanced", "pay", "tax", "prices"] as const).map((r) => ({ id: r, text: d.world.priorities[r] }))} />
+                    );
+                  if (c === "level")
+                    return (
+                      <Slider key={c} label={d.world.level} min={50} max={300} step={10} value={tuning.level * 100}
+                        display={pct(tuning.level, 0)} onChange={(v) => tune({ level: v / 100 })} />
+                    );
+                  if (c === "place")
+                    return (
+                      <PlacePicker key={c} d={d} home={id === "prices"} value={id === "prices" ? tuning.place : offerPlace(tuning)}
+                        onChange={(place) => tune({ place, offer: null })} />
+                    );
+                  if (c === "offer")
+                    return (
+                      <label key={c} className="block leading-tight">
+                        <span className="block text-[0.95rem] text-soft">{d.world.offer}</span>
+                        <span className="flex items-baseline gap-2 border-b border-mute text-lg font-semibold focus-within:border-ink">
+                          {country(offerPlace(tuning)).currency}
+                          <MoneyInput label={d.world.offer} value={offerOf(tuning)} onChange={(offer) => tune({ offer })} className="w-32" />
+                        </span>
+                      </label>
                     );
                   if (c === "raise")
                     return (
@@ -287,7 +347,7 @@ export function App() {
         {scene && (
           <div className="pointer-events-none absolute inset-0 overflow-hidden">
             {scene.labels.map((l) => (
-              <Label key={`${id}-${take}-${l.id}`} label={l} />
+              <Label key={`${id}-${take}-${l.id}`} label={l} onPlace={openPlace} />
             ))}
             {bubbles.map((b) => {
               const move = stage.moves?.find((m) => m.id === b.id);
@@ -360,7 +420,7 @@ export function App() {
   );
 }
 
-function Label({ label: l }: { label: SceneLabel }) {
+function Label({ label: l, onPlace }: { label: SceneLabel; onPlace: (place: PlaceId) => void }) {
   const shift = l.align === "right" ? "-100%" : l.align === "left" ? "0" : "-50%";
   if (l.count) {
     return (
@@ -377,6 +437,20 @@ function Label({ label: l }: { label: SceneLabel }) {
           {l.text}
         </div>
       </div>
+    );
+  }
+  const { flag } = l;
+  if (flag) {
+    return (
+      <button
+        type="button"
+        onClick={() => onPlace(flag)}
+        className="stage-label group pointer-events-auto absolute -my-1 cursor-pointer whitespace-nowrap py-1 text-[0.9rem] leading-tight sm:text-base [:lang(si)_&]:leading-[1.18]"
+        style={{ left: l.x, top: l.y }}
+      >
+        <Flag id={flag} className="mr-2 h-3 w-[18px] align-[-1px]" />
+        <span className={`underline decoration-line underline-offset-4 group-hover:decoration-ink ${l.strong ? "font-medium" : "text-soft group-hover:text-ink"}`}>{l.text}</span>
+      </button>
     );
   }
   if (l.big) {
@@ -480,18 +554,16 @@ function Tools({
           {d.ui.rules2027}
         </button>
       )}
-      <select
-        aria-label={d.ui.language}
-        value={lang}
-        onChange={(e) => onLang(e.target.value as Lang)}
-        className="mr-1 min-h-11 cursor-pointer rounded-full bg-transparent px-2 text-ink hover:bg-lift sm:px-3"
-      >
+      <div role="group" aria-label={d.ui.language} className="langs">
         {LANGUAGES.map((l) => (
-          <option key={l.id} value={l.id} lang={l.id}>
-            {l.name}
-          </option>
+          <button key={l.id} type="button" lang={l.id} aria-label={l.name} aria-pressed={l.id === lang} onClick={() => onLang(l.id)}>
+            <span>
+              <span className="sm:hidden">{l.short}</span>
+              <span className="hidden sm:inline">{l.name}</span>
+            </span>
+          </button>
         ))}
-      </select>
+      </div>
       <button type="button" onClick={onDetails} className="icon" aria-label={d.ui.details}>
         <SlidersHorizontal className="h-5 w-5" strokeWidth={1.5} />
       </button>
@@ -575,7 +647,7 @@ function StageMap({
         <button type="button" onClick={onClose} aria-label={d.ui.close} className="-mr-3 grid h-11 w-11 cursor-pointer place-items-center self-end">
           <X className="h-6 w-6" strokeWidth={1.5} />
         </button>
-        <div className="my-auto grid gap-x-12 gap-y-8 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="my-auto grid gap-x-12 gap-y-8 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
           {PARTS.map((part, k) => (
             <section key={k}>
               <h2 className="mb-2 border-b border-line pb-2 text-soft">{d.groups[k]}</h2>

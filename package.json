@@ -7,9 +7,11 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "vitest run"
+    "test": "vitest run",
+    "data": "node scripts/update-world.mjs"
   },
   "dependencies": {
+    "country-flag-icons": "^1.6.20",
     "lucide-react": "^1.94.0",
     "next": "16.5.3",
     "react": "19.3.1",
