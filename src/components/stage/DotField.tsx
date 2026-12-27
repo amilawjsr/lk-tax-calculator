@@ -19,6 +19,8 @@ interface Dot {
   a: number;
   c: Rgb;
   hollow: number;
+  /** How lit it is: 1, or less while another part of the picture is picked out */
+  lit: number;
   /** Per-dot stiffness, so a crowd arrives as a crowd and not as a slab */
   k: number;
   u: number;
@@ -47,21 +49,39 @@ function readPalette() {
 const DEPTH = 700;
 
 /** One canvas, one crowd of dots. Scenes hand it targets and it does the travelling. */
-export function DotField({ scene, sceneId, forward }: { scene: Scene | null; sceneId: string; forward: boolean }) {
+export function DotField({
+  scene,
+  sceneId,
+  forward,
+  focus,
+  open,
+}: {
+  scene: Scene | null;
+  sceneId: string;
+  forward: boolean;
+  /** The topic to pick out. The rest dims, more so once its card is open */
+  focus: string | null;
+  open: boolean;
+}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const engine = useRef<{ setScene: (s: Scene, id: string, forward: boolean) => void } | null>(null);
+  const glowRef = useRef<HTMLCanvasElement>(null);
+  const engine = useRef<{ setScene: (s: Scene, id: string, forward: boolean) => void; setFocus: (t: string | null, dim: number) => void } | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
-    if (!canvas || !ctx) return;
+    const glow = glowRef.current;
+    const light = glow?.getContext("2d");
+    if (!canvas || !ctx || !glow || !light) return;
 
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     let palette = readPalette();
     let dots: Dot[] = [];
     let target: Scene | null = null;
     let lastId = "";
-    let shapes: Array<{ path: Path2D; kind: DotKind; alpha: number; stroke?: boolean }> = [];
+    let shapes: Array<{ path: Path2D; kind: DotKind; alpha: number; stroke?: boolean; along?: [number, number, number, number] }> = [];
+    let focused: string | null = null;
+    let dimTo = 1;
     let shapeFade = 0;
     let frame = 0;
     let last = 0;
@@ -77,6 +97,9 @@ export function DotField({ scene, sceneId, forward }: { scene: Scene | null; sce
       canvas.width = Math.round(canvas.clientWidth * dpr);
       canvas.height = Math.round(canvas.clientHeight * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      // The glow is a tiny copy of the picture, blurred by the browser as it is stretched
+      glow.width = Math.max(1, Math.round(canvas.clientWidth / 4));
+      glow.height = Math.max(1, Math.round(canvas.clientHeight / 4));
       wake();
     };
 
@@ -132,7 +155,13 @@ export function DotField({ scene, sceneId, forward }: { scene: Scene | null; sce
       shapeFade += (1 - shapeFade) * (still ? 1 : 1 - Math.exp(-dt * 2.6));
       for (const s of shapes) {
         const [r, g, b] = palette[s.kind];
-        const color = `rgba(${r},${g},${b},${s.alpha * shapeFade * shapeFade})`;
+        const strength = s.alpha * shapeFade * shapeFade;
+        let color: string | CanvasGradient = `rgba(${r},${g},${b},${strength})`;
+        if (s.along) {
+          color = ctx.createLinearGradient(...s.along);
+          color.addColorStop(0, `rgba(${r},${g},${b},${strength * 0.12})`);
+          color.addColorStop(1, `rgba(${r},${g},${b},${strength})`);
+        }
         if (s.stroke) {
           ctx.strokeStyle = color;
           ctx.lineWidth = 2;
@@ -141,6 +170,20 @@ export function DotField({ scene, sceneId, forward }: { scene: Scene | null; sce
         } else {
           ctx.fillStyle = color;
           ctx.fill(s.path);
+        }
+      }
+
+      if (target.pulse && !still) {
+        const [r, g, b] = palette.ink;
+        const age = t - sceneStart - 0.8;
+        for (let i = 0; i < 5; i++) {
+          const p = (age - i * 1.3) / 2.6;
+          if (p <= 0 || p >= 1) continue;
+          ctx.beginPath();
+          ctx.arc(target.pulse.x, target.pulse.y, 6 + p * 70, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(${r},${g},${b},${(1 - p) ** 2 * 0.7})`;
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
         }
       }
 
@@ -173,6 +216,7 @@ export function DotField({ scene, sceneId, forward }: { scene: Scene | null; sce
           const want = palette[g.kind];
           for (let q = 0; q < 3; q++) d.c[q] += (want[q] - d.c[q]) * ease;
           d.hollow += ((g.kind === "boss" ? 1 : 0) - d.hollow) * ease;
+          d.lit += ((focused && g.t !== focused ? dimTo : 1) - d.lit) * ease;
         } else {
           d.a -= d.a * ease;
           if (d.a < 0.02) {
@@ -196,7 +240,7 @@ export function DotField({ scene, sceneId, forward }: { scene: Scene | null; sce
           }
         }
         const shade = Math.min(1, Math.max(0.35, 1 + d.z / 120));
-        const alpha = d.a * fade * shade;
+        const alpha = d.a * fade * shade * d.lit;
         const size = Math.max(0.3, d.r * near);
         const rgb = `rgba(${d.c[0] | 0},${d.c[1] | 0},${d.c[2] | 0},${alpha})`;
         ctx.beginPath();
@@ -209,8 +253,17 @@ export function DotField({ scene, sceneId, forward }: { scene: Scene | null; sce
           ctx.arc(x, y, size, 0, Math.PI * 2);
           ctx.fillStyle = rgb;
           ctx.fill();
+          // A catch of light makes the larger ones read as beads
+          if (size > 3.4) {
+            ctx.beginPath();
+            ctx.arc(x - size * 0.3, y - size * 0.32, size * 0.26, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(255,255,255,${alpha * 0.5})`;
+            ctx.fill();
+          }
         }
       }
+      light.clearRect(0, 0, glow.width, glow.height);
+      light.drawImage(canvas, 0, 0, glow.width, glow.height);
       // Still pictures stop drawing once settled, which spares the battery
       if (!still && !document.hidden && (restless || now < awakeUntil || t < sceneStart + longest + 3)) frame = requestAnimationFrame(step);
     };
@@ -222,18 +275,31 @@ export function DotField({ scene, sceneId, forward }: { scene: Scene | null; sce
       frame = requestAnimationFrame(step);
     };
 
+    let wanted: string | null = null;
+    /** A picture may have no dots for the topic, and then nothing dims */
+    const settleFocus = () => {
+      focused = wanted && target?.dots.some((d) => d.t === wanted) ? wanted : null;
+    };
+
     engine.current = {
+      setFocus(topic, dim) {
+        wanted = topic;
+        dimTo = dim;
+        settleFocus();
+        wake();
+      },
       setScene(next, id, ahead) {
         const lastStart = lastId === "";
         const changed = id !== lastId && !lastStart;
         lastId = id;
         target = next;
+        settleFocus();
         restless = next.dots.some((d) => d.at !== "spot");
         shapes = next.shapes.map((s) => ({ ...s, path: new Path2D(s.d) }));
         if (changed || lastStart) {
           shapeFade = 0;
           sceneStart = performance.now() / 1000;
-          longest = next.dots.reduce((m, d) => Math.max(m, d.at === "spot" ? (d.wait ?? 0) : 0), 0);
+          longest = next.dots.reduce((m, d) => Math.max(m, d.at === "spot" ? (d.wait ?? 0) : 0), next.pulse ? 6 : 0);
         }
         const cx = canvas.clientWidth / 2;
         const cy = canvas.clientHeight / 2;
@@ -254,6 +320,7 @@ export function DotField({ scene, sceneId, forward }: { scene: Scene | null; sce
             a: 0,
             c: [c[0], c[1], c[2]],
             hollow: 0,
+            lit: 1,
             k: 24 + Math.random() * 60,
             u: 0,
           });
@@ -305,5 +372,14 @@ export function DotField({ scene, sceneId, forward }: { scene: Scene | null; sce
     if (scene) engine.current?.setScene(scene, sceneId, forward);
   }, [scene, sceneId, forward]);
 
-  return <canvas ref={canvasRef} aria-hidden className="pointer-events-none absolute inset-0 h-full w-full" />;
+  useEffect(() => {
+    engine.current?.setFocus(focus, open ? 0.2 : 0.55);
+  }, [focus, open]);
+
+  return (
+    <>
+      <canvas ref={glowRef} aria-hidden className="glow pointer-events-none absolute inset-0 h-full w-full" />
+      <canvas ref={canvasRef} aria-hidden className="pointer-events-none absolute inset-0 h-full w-full" />
+    </>
+  );
 }

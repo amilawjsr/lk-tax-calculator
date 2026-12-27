@@ -4,7 +4,7 @@ See where a Sri Lankan salary goes, rupee by rupee: income tax (APIT), EPF, ETF,
 
 ## How it works
 
-One screen at a time, with no page scroll. Tap anywhere to go on, tap the left edge to go back, or swipe, use the arrow keys, or flick the wheel. The six chapters at the top and the grid button jump to any stage. **What does this show?** explains each picture in a sentence or two. Hover over a chart, or press and hold on a phone, for exact figures.
+One screen at a time, with no page scroll. **Tap any part of a picture to open it.** A card shows the figure, what it is made of, and how it compares. Rows with an arrow open further cards, and every card ends with stages that carry on from there. To turn the page, use the round arrows, swipe, press the arrow keys, or flick the wheel. The six chapters at the top and the grid button jump to any stage. **What does this show?** explains each picture in a sentence or two. With a mouse, hovering shows the main figure first.
 
 **Play my story** on the first screen runs through every stage by itself. A tap stops it.
 
@@ -27,10 +27,11 @@ You can edit both ends of the dock: type what you earn, or type what you want to
 | Ten years | Will my pay buy more or less? |
 | Retirement | What could EPF and ETF grow to? Assumes 9% a year from a zero balance |
 | Living costs | When in the month is my life paid for? |
-| World map | Which countries do better than Sri Lanka on income, price rises or tax? Tap one to compare it |
+| World map | Which countries do better than Sri Lanka on income, price rises or tax? |
+| Every country in order | Where does Sri Lanka stand among all of them? Each country is a flag, and those above the line do better |
+| Side by side | Sri Lanka and any one country, face to face, with each difference in words |
 | Groups | How does Sri Lanka compare with each part of the world, or with countries like it? |
 | Inside a group | Who does better and who does worse, one country at a time? |
-| Side by side | Sri Lanka against any one country |
 | Price history | What did 100 in 2020 become, and what will it be by 2031? |
 | Tax by country | How much would each country take from the same buying power? |
 | What pay buys | What does average pay there buy, in Sri Lankan rupees? Slide it up for a better-paid job |
@@ -39,6 +40,10 @@ You can edit both ends of the dock: type what you earn, or type what you want to
 | All your income | Bonus, rent, interest, freelance, foreign work, dividends, gains, reliefs, and what is left to pay |
 | What to do | Actions sized by yearly value, each a before and after run of the engine |
 | Tax dates | What is due next? |
+
+## Donations
+
+Put a PayPal.me address or a PayPal donation link in `src/lib/support.ts`. A donate button then appears at the top on wide screens, on the last stage, and in the list of stages. While the link is empty, no button is shown.
 
 ## Rules used
 

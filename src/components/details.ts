@@ -1,0 +1,442 @@
+import { formatNumber as n, formatShortPercent as pct } from "@/lib/formatters";
+import { upcomingDates } from "@/lib/dates";
+import type { Dict } from "@/lib/i18n";
+import { findMoves, raiseImpact, type MoveId } from "@/lib/moves";
+import { compareContracts, computeYear, grossOf, projectHorizon, salaryOf, scaleProfile, withGross, type Profile } from "@/lib/profile";
+import type { SalaryBreakdown } from "@/lib/tax-engine";
+import {
+  against,
+  atTheBank,
+  known,
+  measure,
+  median,
+  members,
+  outcome,
+  rankPlaces,
+  home,
+  samePay,
+  taxed,
+  typicalPay,
+  WORLD,
+  type GroupId,
+  type Measure,
+  type PlaceId,
+} from "@/lib/world";
+import {
+  EPF_RETURN,
+  inOrder,
+  offerOf,
+  offerPlace,
+  placeTitle,
+  POT_YEARS,
+  priceTrail,
+  questions,
+  rival,
+  rough,
+  taxGroups,
+  VERDICT,
+  written,
+  type StageId,
+  type Tuning,
+} from "./stages";
+import type { DotKind } from "./stage/scenes";
+
+/** One line in a detail card: a bar when `size` is set, and a way deeper when `t` is. */
+export interface DetailRow {
+  text: string;
+  show: string;
+  kind?: DotKind;
+  /** Bar length, compared with the other rows of its section */
+  size?: number;
+  t?: string;
+  flag?: PlaceId;
+}
+
+export interface Detail {
+  title: string;
+  kind?: DotKind;
+  flag?: PlaceId;
+  figure: string;
+  /** What the figure counts */
+  unit?: string;
+  text: string;
+  sections: Array<{ title: string; note?: string; rows: DetailRow[] }>;
+  /** Stages that carry on from here */
+  links: Array<{ to: StageId; patch?: Partial<Tuning> }>;
+  /** Puts this pay on the dock */
+  use?: Profile;
+}
+
+const DAYS = 365;
+const HOURS = 52 * 40;
+
+/** Everything a tapped part of a picture has to say. `topic` is a name such as `money:tax` or `country:VN`. */
+export function detailOf(topic: string, stage: StageId, p: Profile, b: SalaryBreakdown, t: Tuning, today: Date | null, d: Dict): Detail | null {
+  const [what, id, extra] = topic.split(":");
+  const w = d.word;
+  const l = d.look;
+  const row = (kind: DotKind, v: number, text: string, t?: string): DetailRow => ({ kind, size: Math.max(0, v), text, show: n(v), t: t === topic ? undefined : t });
+  /** Leaves out parts that come to nothing */
+  const rows = (...list: DetailRow[]) => list.filter((r) => (r.size ?? 1) > 0.5);
+  const spans = (v: number, kind: DotKind) => ({
+    title: l.adds,
+    rows: [
+      { kind, text: l.hour, show: n((v * 12) / HOURS) },
+      { kind, text: l.day, show: n((v * 12) / DAYS) },
+      { kind, text: l.year, show: n(v * 12) },
+    ],
+  });
+  const payRows = (s: SalaryBreakdown, deep = false) =>
+    rows(
+      row("keep", s.netMonthly, w.keep, deep ? "money:keep" : undefined),
+      row("tax", s.apitMonthly, w.tax, deep ? "money:tax" : undefined),
+      row("epf", s.employeeEpfMonthly, w.epf, deep ? "money:epf" : undefined),
+      row("other", s.otherDeductionsMonthly, w.other, deep ? "money:other" : undefined)
+    );
+  const bandName = (rate: number) => (rate ? d.band(pct(rate, 0)) : w.taxFree);
+  const bandRows = (s: SalaryBreakdown, deep = false): DetailRow[] =>
+    s.slabs
+      .filter((k) => k.monthlyTaxableInSlab > 0.5)
+      .map((k) => ({ ...row("tax", k.monthlyTax, bandName(k.rate), deep ? `band:${k.index}` : undefined) }));
+  const savings = rows(
+    row("epf", b.employeeEpfMonthly, l.fromYou),
+    row("boss", b.employerEpfMonthly, l.fromCompanyEpf),
+    row("boss", b.employerEtfMonthly, l.fromCompanyEtf)
+  );
+  const flagRow = (c: PlaceId, by: Measure, kind: DotKind): DetailRow => {
+    const v = measure(c, by, b)!;
+    return { kind, flag: c, text: d.place[c], show: written(v, by), size: Math.max(0, v), t: `country:${c}` };
+  };
+
+  switch (what) {
+    case "money": {
+      const share = (v: number) => pct(v / b.grossMonthly, 0);
+      if (id === "gross")
+        return {
+          title: l.gross, kind: "ink", figure: n(b.grossMonthly), unit: l.month, text: l.grossText,
+          sections: [{ title: l.goes, rows: payRows(b, true) }, spans(b.grossMonthly, "ink")],
+          links: [{ to: "bands" }, { to: "ladder" }, { to: "raise" }],
+        };
+      if (id === "tax")
+        return {
+          title: w.tax, kind: "tax", figure: n(b.apitMonthly), unit: l.month,
+          text: b.apitMonthly > 0.5 ? l.taxText(share(b.apitMonthly)) : d.bands.free.replaceAll("*", ""),
+          sections: [{ title: l.steps, rows: bandRows(b, true) }, spans(b.apitMonthly, "tax")],
+          links: [{ to: "bands" }, { to: "budget" }, { to: "moves" }, { to: "taxes" }],
+        };
+      if (id === "epf" || id === "boss")
+        return {
+          title: id === "epf" ? w.epf : l.boss, kind: id, unit: l.month,
+          figure: n(id === "epf" ? b.employeeEpfMonthly : b.totalEmployerContributionsMonthly),
+          text: id === "epf" ? l.epfText : l.bossText,
+          sections: [{ title: l.saved(n(b.totalRetirementSavingsMonthly)), rows: savings }, spans(b.totalRetirementSavingsMonthly, "epf")],
+          links: [...(b.totalRetirementSavingsMonthly > 0 && p.mode === "employee" ? [{ to: "pot" as const }] : []), { to: "contract" }, { to: "map" }],
+        };
+      if (id === "other")
+        return {
+          title: w.deductions, kind: "other", figure: n(b.otherDeductionsMonthly), unit: l.month, text: l.otherText,
+          sections: [spans(b.otherDeductionsMonthly, "other")], links: [{ to: "map" }, { to: "living" }],
+        };
+      return {
+        title: w.keep, kind: "keep", figure: n(b.netMonthly), unit: l.month, text: l.keepText(share(b.netMonthly)),
+        sections: [{ title: l.goes, rows: payRows(b, true) }, spans(b.netMonthly, "keep")],
+        links: [{ to: "living" }, { to: "decade" }, { to: "moves" }, { to: "worth" }],
+      };
+    }
+
+    case "band": {
+      const s = b.slabs.find((k) => k.index === Number(id) && k.monthlyTaxableInSlab > 0.5);
+      if (!s) return null;
+      const amount = s.monthlyTaxableInSlab;
+      return {
+        title: bandName(s.rate), kind: s.rate ? "tax" : "keep", figure: n(s.monthlyTax), unit: l.taxMonth,
+        text: s.rate ? l.bandText(n(amount), pct(s.rate, 0)) : l.bandFree(n(amount)),
+        sections: [
+          { title: l.part, rows: rows(row("tax", s.monthlyTax, w.tax), row("keep", amount - s.monthlyTax, w.notTax)) },
+          { title: l.steps, rows: bandRows(b, true).filter((r) => r.t !== topic) },
+        ],
+        links: [{ to: "next" }, { to: "budget" }, { to: "ladder" }],
+      };
+    }
+
+    case "salary": {
+      const s = salaryOf(scaleProfile(p, Number(id)));
+      return {
+        title: l.pay(n(s.grossMonthly)), kind: "keep", figure: n(s.netMonthly), unit: l.month,
+        text: l.salaryText(pct(s.takeHomeRatio, 0), pct(s.effectiveTaxRate, 0)),
+        sections: [
+          { title: l.goes, rows: payRows(s) },
+          { title: l.steps, rows: bandRows(s) },
+          ...(id === "1" ? [] : [{ title: l.inHand, rows: [row("ink", b.netMonthly, l.now, "money:keep"), row("keep", s.netMonthly, l.atThis)] }]),
+        ],
+        links: [{ to: "raise" }, { to: "worth" }, { to: "offer" }],
+        use: id === "1" ? undefined : withGross(p, Math.round(grossOf(p) * Number(id))),
+      };
+    }
+
+    case "raise": {
+      const up = raiseImpact(p, Number(id) / 100);
+      const lost = b.netMonthly * t.inflation;
+      return {
+        title: l.raise(`${id}%`), kind: up.net > lost ? "keep" : "tax", figure: `+${n(up.net)}`, unit: l.month,
+        text: up.net > lost ? l.raiseGain(n(up.net - lost)) : l.raiseLoss(n(lost - up.net)),
+        sections: [
+          { title: l.raiseGoes(n(up.gross)), rows: rows(row("tax", up.tax, w.tax), row("epf", up.epf, w.epf), row("ghost", Math.min(lost, up.net), d.raise.lost), row("keep", up.net - lost, d.raise.gain)) },
+          { title: l.inHand, rows: [row("ink", up.before.netMonthly, l.now, "money:keep"), row("keep", up.after.netMonthly, l.after)] },
+        ],
+        links: [{ to: "decade" }, { to: "moves" }, { to: "ladder" }],
+        use: withGross(p, Math.round(grossOf(p) * (1 + Number(id) / 100))),
+      };
+    }
+
+    case "deal": {
+      const all = compareContracts(p.mode === "employee" ? b.totalCtcMonthly : b.grossMonthly, p.year);
+      const o = all.find((k) => k.id === id);
+      if (!o) return null;
+      return {
+        title: d.contract[o.id], kind: "keep", figure: n(o.inHand), unit: l.month, text: l.deal[o.id],
+        sections: [
+          { title: l.goes, rows: rows(row("keep", o.inHand, d.contract.hand), row("epf", o.savings, d.contract.savings), row("tax", o.tax, w.tax)) },
+          { title: l.inHand, rows: all.map((k) => row(k.id === id ? "keep" : "other", k.inHand, d.contract[k.id], k.id === id ? undefined : `deal:${k.id}`)) },
+        ],
+        links: [{ to: "year" }, { to: "moves" }, { to: "pot" }],
+      };
+    }
+
+    case "rules": {
+      const s = salaryOf(p, id === "now" ? "now" : "2027");
+      const free = s.regime.annualRelief / 12;
+      return {
+        title: id === "now" ? d.ui.rulesNow : d.ui.rules2027, kind: "tax", figure: n(s.apitMonthly), unit: l.taxMonth, text: l.rulesText(n(free)),
+        sections: [
+          { title: l.steps, rows: bandRows(s) },
+          { title: d.ui.rules, rows: s.regime.slabs.map((k) => ({ kind: (k.rate ? "tax" : "keep") as DotKind, text: k.annualWidth ? l.nextPart(n(k.annualWidth / 12)) : l.above, show: pct(k.rate, 0) })) },
+        ],
+        links: [{ to: "decade" }, { to: "moves" }, { to: "bands" }],
+      };
+    }
+
+    case "ahead":
+    case "pot": {
+      const year = Number(id);
+      const q = projectHorizon(p, { raise: t.raise, inflation: t.longPrices, switchYear: null, switchBump: 0, epfReturn: EPF_RETURN, livingCosts: 0, years: POT_YEARS })[year];
+      if (!q) return null;
+      const label = today ? String(today.getFullYear() + year) : `+${year}`;
+      if (what === "ahead")
+        return {
+          title: label, kind: "keep", figure: n(q.net), unit: l.month, text: l.aheadText(n(q.real)),
+          sections: [
+            { title: l.goes, rows: rows(row("keep", Math.min(q.real, q.net), d.decade.real), row("ghost", q.net - q.real, d.decade.prices)) },
+            { title: l.buys, rows: [row("ink", b.netMonthly, l.now, "money:keep"), row("keep", q.real, label)] },
+          ],
+          links: [{ to: "raise" }, { to: "living" }, { to: "prices", patch: { place: "LK" } }],
+        };
+      return {
+        title: d.pot.years(year), kind: "epf", figure: rough(q.pot, d), text: l.potText(rough(q.pot / Math.pow(1 + t.longPrices, year), d)),
+        sections: [{ title: l.madeOf, rows: [{ ...row("epf", q.paidIn, d.pot.paid), show: rough(q.paidIn, d) }, { ...row("keep", q.pot - q.paidIn, d.pot.interest), show: rough(q.pot - q.paidIn, d) }] }],
+        links: [{ to: "contract" }, { to: "decade" }, { to: "raise" }],
+      };
+    }
+
+    case "living": {
+      const spent = b.netMonthly * t.living;
+      const left = Math.max(0, b.netMonthly - spent);
+      const mine = id === "saved";
+      return {
+        title: mine ? d.living.save : d.living.living, kind: mine ? "keep" : "ink", figure: n(mine ? left : spent), unit: l.month,
+        text: mine ? l.savedText((left / Math.max(1, spent)).toFixed(1)) : l.spentText(pct(t.living, 0)),
+        sections: [{ title: l.inHand, rows: rows(row("ink", spent, d.living.living, mine ? "living:spent" : undefined), row("keep", left, d.living.save, mine ? undefined : "living:saved")) }, spans(mine ? left : spent, mine ? "keep" : "ink")],
+        links: [{ to: "decade" }, { to: "moves" }, { to: "prices", patch: { place: "LK" } }],
+      };
+    }
+
+    case "country": {
+      const c = id as PlaceId;
+      if (!known.includes(c)) return null;
+      // Lead with what the stage is about
+      const by = stage === "taxes" ? "tax" : stage === "prices" ? "prices" : t.measure;
+      const own = c === "LK";
+      const region = WORLD.places[c].region as GroupId;
+      const group = members(region).length > 1 ? region : null;
+      const ranks = (["income", "prices", "tax"] as Measure[]).flatMap((m) => {
+        const list = inOrder(m, b);
+        const at = list.findIndex((o) => o.id === c);
+        return at < 0 ? [] : [{ text: d.world.measures[m], show: d.crowd.spot(at + 1, list.length), kind: (own ? "ink" : VERDICT[against(list[at].v, measure("LK", m, b)!, m)]) as DotKind }];
+      });
+      if (own)
+        return {
+          title: d.place.LK, flag: "LK", kind: "ink", figure: written(measure("LK", by, b)!, by), unit: d.world.measures[by], text: d.globe.notes[by],
+          sections: [{ title: l.ranks, rows: ranks }],
+          links: [{ to: "crowd" }, { to: "groups" }, { to: "members", patch: { group: region } }, { to: "prices", patch: { place: "LK" } }],
+        };
+      const asked = questions(c, b, d);
+      const first = asked.find((q) => q.by === by) ?? asked[0];
+      const sections: Detail["sections"] = [first, ...asked.filter((q) => q !== first)].map((q) => ({
+        title: q === first ? d.stage.versus : q.title,
+        note: q === first ? undefined : q.says,
+        rows: [
+          { kind: VERDICT[q.verdict], flag: c, text: d.place[c], show: written(q.theirs, q.by), size: Math.max(0, q.theirs) },
+          { kind: "ink", flag: "LK", text: d.place.LK, show: written(q.mine, q.by), size: Math.max(0, q.mine), t: "country:LK" },
+        ],
+      }));
+      if (taxed(c)) {
+        const o = outcome(c, samePay(c, b.grossMonthly));
+        const pay = outcome(c, typicalPay(c, 1));
+        sections.push({ title: l.taxedThere, rows: rows(row("keep", o.keep, w.keep), row("tax", o.tax, w.tax), row("epf", o.social, d.world.social)) });
+        sections.push({ title: l.average, note: l.averageNote, rows: [{ ...row(against(pay.keep, b.netMonthly, "income") > 0 ? "keep" : "tax", pay.keep, d.place[c]), flag: c }, { ...row("ink", b.netMonthly, w.yours, "money:keep"), flag: "LK" }] });
+        const score = stage === "best" ? rankPlaces(t.priority, t.level, home(b)).find((o) => o.id === c) : undefined;
+        if (score) sections.unshift({ title: l.points(n(score.total)), rows: [row("keep", score.points.pay, d.best.pay), row("epf", score.points.tax, d.best.tax), row("ink", score.points.prices, d.best.prices)] });
+      }
+      sections.push({ title: l.ranks, rows: ranks });
+      return {
+        title: placeTitle(c, d), flag: c, kind: VERDICT[first.verdict], figure: written(first.theirs, first.by), unit: first.title, text: first.says,
+        sections,
+        links: [
+          { to: "versus", patch: { place: c, offer: null } },
+          ...(taxed(c) ? [{ to: "offer" as const, patch: { place: c, offer: null } }] : []),
+          { to: "prices", patch: { place: c } },
+          ...(group ? [{ to: "members" as const, patch: { group } }] : []),
+        ],
+      };
+    }
+
+    case "group": {
+      const g = id as GroupId;
+      const by = t.measure;
+      const mine = measure("LK", by, b)!;
+      const inside = inOrder(by, b).filter((o) => members(g).includes(o.id));
+      if (!inside.length) return null;
+      const mid = median(inside.map((o) => o.v));
+      const verdict = against(mid, mine, by);
+      const kindOf = (v: number) => VERDICT[against(v, mine, by)];
+      const pick = (list: typeof inside) => list.map((o) => flagRow(o.id, by, kindOf(o.v)));
+      const deep = Math.min(3, Math.floor(inside.length / 2));
+      const about = g in d.world.about ? d.world.about[g as keyof typeof d.world.about] : null;
+      return {
+        title: d.world.groups[g], kind: VERDICT[verdict], figure: written(mid, by), unit: d.world.measures[by],
+        text: `${about ? `${about}. ` : ""}${l.groupText(inside.length)}`,
+        sections: [
+          { title: d.globe.notes[by], rows: [{ kind: VERDICT[verdict], text: d.world.groups[g], show: written(mid, by), size: Math.max(0, mid) }, flagRow("LK", by, "ink")] },
+          { title: l.top, rows: pick(inside.slice(0, deep || 1)) },
+          ...(deep ? [{ title: l.bottom, rows: pick(inside.slice(-deep)) }] : []),
+        ],
+        links: [{ to: "members", patch: { group: g } }, ...(taxGroups.includes(g) ? [{ to: "taxes" as const, patch: { group: g } }, { to: "worth" as const, patch: { group: g } }] : [])],
+      };
+    }
+
+    case "ask": {
+      const other = rival(t);
+      const q = questions(other, b, d).find((k) => k.id === id);
+      if (!q) return null;
+      const near = inOrder(q.by, b);
+      const at = near.findIndex((o) => o.id === other);
+      return {
+        title: q.title, kind: q.verdict > 0 ? "keep" : q.verdict < 0 ? "ink" : "other", figure: written(q.theirs, q.by), unit: d.place[other], text: q.says,
+        sections: [
+          { title: d.stage.versus, note: l.ask[q.id], rows: [
+            { kind: VERDICT[q.verdict], flag: other, text: d.place[other], show: written(q.theirs, q.by), size: Math.max(0, q.theirs), t: `country:${other}` },
+            { kind: "ink", flag: "LK", text: d.place.LK, show: written(q.mine, q.by), size: Math.max(0, q.mine), t: "country:LK" },
+          ] },
+          ...(q.id === "ahead" ? [] : [{ title: l.near(d.place[other]), rows: near.slice(Math.max(0, at - 2), at + 3).filter((o) => o.id !== other).map((o) => flagRow(o.id, q.by, "other")) }]),
+        ],
+        links: [{ to: "crowd", patch: { measure: q.by } }, { to: "globe", patch: { measure: q.by } }, ...(q.by === "prices" ? [{ to: "prices" as const, patch: { place: other } }] : [])],
+      };
+    }
+
+    case "price": {
+      const place = id as PlaceId;
+      const trail = priceTrail(place);
+      const c = trail.find((k) => k.year === Number(extra));
+      if (!c) return null;
+      const here = priceTrail("LK").find((k) => k.year === c.year);
+      const first = c.year === trail[0].year;
+      type Year = NonNullable<typeof c>;
+      const both = (show: (k: Year) => string, size: (k: Year) => number): DetailRow[] => [
+        { kind: c.forecast ? "ghost" : "tax", flag: place, text: d.place[place], show: show(c), size: Math.max(0, size(c)), t: `country:${place}` },
+        ...(here && place !== "LK" ? [{ kind: "ink" as DotKind, flag: "LK" as PlaceId, text: d.place.LK, show: show(here), size: Math.max(0, size(here)), t: "country:LK" }] : []),
+      ];
+      return {
+        title: `${d.place[place]}, ${c.year}`, flag: place, kind: c.forecast ? "ghost" : "tax",
+        figure: first ? "100" : pct(c.rate / 100), unit: first ? d.prices.cost : c.forecast ? `${d.prices.rose}, ${d.prices.ahead}` : d.prices.rose,
+        text: first ? l.priceStart(c.year) : l.priceText(trail[0].year, n(c.cost)),
+        sections: [
+          ...(place === "LK"
+            ? []
+            : [
+                ...(first ? [] : [{ title: l.thatYear, rows: both((k) => pct(k.rate / 100), (k) => k.rate) }]),
+                { title: l.since(trail[0].year), rows: both((k) => n(k.cost), (k) => k.cost) },
+              ]),
+          { title: d.stage.prices, rows: trail.slice(1).map((k) => ({ kind: (k.year === c.year ? "tax" : "other") as DotKind, text: String(k.year), show: pct(k.rate / 100), size: Math.max(0, k.rate), t: k.year === c.year ? undefined : `price:${place}:${k.year}` })) },
+        ],
+        links: [...(place === "LK" ? [] : [{ to: "versus" as const }]), { to: "crowd", patch: { measure: "prices" } }, { to: "decade" }],
+      };
+    }
+
+    case "offer": {
+      const place = offerPlace(t);
+      const o = outcome(place, offerOf(t));
+      const bank = atTheBank(place, offerOf(t)) * o.share;
+      const v = id === "here" ? b.netMonthly : id === "there" ? o.keep : bank;
+      const label = { here: d.offer.here, there: d.offer.there, bank: d.offer.bank };
+      const parts = id === "here" ? payRows(b, true) : id === "there" ? rows(row("keep", o.keep, w.keep), row("tax", o.tax, w.tax), row("epf", o.social, d.world.social)) : [];
+      return {
+        title: label[id as keyof typeof label], flag: id === "here" ? "LK" : place, kind: "keep", figure: n(v), unit: l.month, text: l.offer[id as keyof typeof l.offer],
+        sections: [
+          ...(parts.length ? [{ title: l.goes, rows: parts }] : []),
+          { title: l.inHand, rows: ([["here", b.netMonthly], ["there", o.keep], ["bank", bank]] as const).map(([k, x]) => row(k === id ? "keep" : "other", x, label[k], k === id ? undefined : `offer:${k}`)) },
+          { title: d.world.country, rows: [{ flag: place, text: d.place[place], show: d.crowd.spot(inOrder("income", b).findIndex((k) => k.id === place) + 1, known.length), t: `country:${place}` }] },
+        ],
+        links: [{ to: "best" }, { to: "worth" }, { to: "versus", patch: { place } }],
+      };
+    }
+
+    case "source": {
+      const y = computeYear(p);
+      const s = y.sources.find((k) => k.source === id);
+      if (!s) return null;
+      return {
+        title: d.source[s.source], kind: "tax", figure: n(s.tax), unit: l.taxYear, text: l.sourceText(n(s.gross), pct(s.tax / s.gross)),
+        sections: [
+          { title: l.steps, rows: y.blocks.filter((k) => k.source === id).map((k) => ({ ...row(k.rate ? "tax" : "keep", k.amount, bandName(k.rate)) })) },
+          { title: d.stage.year, rows: y.sources.map((k) => row(k.source === id ? "tax" : "other", k.gross, d.source[k.source], k.source === id ? undefined : `source:${k.source}`)) },
+        ],
+        links: [{ to: "moves" }, { to: "dates" }, { to: "bands" }],
+      };
+    }
+
+    case "move": {
+      const list = findMoves(p, t.inflation).slice(0, 7);
+      const m = list.find((k) => k.id === id);
+      if (!m) return null;
+      const words = d.moves[m.id];
+      return {
+        title: words.tag, kind: "keep", figure: n(m.value), unit: words.unit, text: words.how(m.arg ?? ""),
+        sections: [{ title: d.stage.moves, rows: list.map((k) => row(k.id === id ? "keep" : "other", k.value, d.moves[k.id].tag, k.id === id ? undefined : `move:${k.id}`)) }],
+        links: (MOVE_LINKS[m.id] ?? ["year", "bands"]).map((to) => ({ to })),
+      };
+    }
+
+    case "date": {
+      if (!today) return null;
+      const list = upcomingDates(today, computeYear(p).needsReturn, d);
+      const k = list.find((x) => x.id === id);
+      if (!k) return null;
+      return {
+        title: k.text, kind: k === list[0] ? "tax" : "keep", figure: k.when, unit: k.days ? l.inDays(k.days) : undefined, text: l.date[k.id],
+        sections: [{ title: d.stage.dates, rows: list.filter((x) => x !== k).map((x) => ({ kind: "other" as DotKind, text: x.text, show: x.when, t: `date:${x.id}` })) }],
+        links: [{ to: "year" }, { to: "moves" }],
+      };
+    }
+  }
+  return null;
+}
+
+const MOVE_LINKS: Partial<Record<MoveId, StageId[]>> = {
+  raise: ["raise", "ladder", "decade"],
+  rates: ["raise", "decade"],
+  budget: ["budget", "decade"],
+  bonus: ["budget", "year"],
+  basic: ["pot", "map"],
+  epf: ["contract", "map"],
+  cap: ["contract", "year"],
+};
