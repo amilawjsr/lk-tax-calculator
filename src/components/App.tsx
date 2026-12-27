@@ -7,6 +7,7 @@ import { DEFAULT_PROFILE, grossForNet, grossOf, salaryOf, withGross, type Profil
 import { decodeProfile, encodeProfile } from "@/lib/share";
 import { DetailsSheet, type DetailsTab } from "./DetailsSheet";
 import { LANGUAGES, type Dict, type Lang } from "@/lib/i18n";
+import { Logo } from "./Logo";
 import { THEMES, useCount, useLang, useRect, useTheme, useToday } from "./hooks";
 import { DotField } from "./stage/DotField";
 import type { Hot, SceneLabel } from "./stage/scenes";
@@ -206,7 +207,7 @@ export function App() {
             ))}
           </nav>
           <div className="flex items-center justify-between">
-            <span className="text-lg font-semibold tracking-tight">LK Tax</span>
+            <Logo />
             <Tools d={d} lang={lang} onLang={setLang} year={profile.year} onDetails={() => setSheet("parts")} onMap={() => setMap(true)} />
           </div>
         </header>
@@ -392,7 +393,7 @@ function Label({ label: l }: { label: SceneLabel }) {
   }
   return (
     <div
-      className={`absolute whitespace-nowrap leading-tight [:lang(si)_&]:leading-none ${l.align === "right" ? "text-right" : l.align === "left" ? "" : "text-center"}`}
+      className={`absolute whitespace-nowrap leading-tight [:lang(si)_&]:leading-[1.18] ${l.align === "right" ? "text-right" : l.align === "left" ? "" : "text-center"}`}
       style={{ left: l.x, top: l.y, transform: `translateX(${shift})` }}
     >
       <div className="stage-label">

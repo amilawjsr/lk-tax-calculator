@@ -17,6 +17,8 @@ const tamil = Anek_Tamil({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://amilawjsr.github.io"),
+  twitter: { card: "summary_large_image" },
   title: "LK Tax: see where your salary goes",
   description:
     "Sri Lanka income tax, EPF and ETF, drawn rupee by rupee. In English, Sinhala and Tamil. See what you keep, what a raise is really worth, what Budget 2027 changes, and what to do next.",

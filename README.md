@@ -65,6 +65,7 @@ You can edit both ends of the dock: type what you earn, or type what you want to
 - `src/components/stages.ts` picks the words and picture for each stage.
 - `src/lib/i18n/` holds every word. `en.ts` sets the shape, so a line missing from `si.ts` or `ta.ts` fails the build.
 - `src/components/stage/` is the dot canvas and the layouts it moves between.
+- `src/components/Logo.tsx` and `src/app/icon.svg` are the logo: a coin cut by the tax steps. The app icons in `src/app` and `public` and the link preview use the same drawing.
 - `src/app/globals.css` and `THEMES` in `src/components/hooks.ts` hold the ten colour themes.
 
 ## Development
