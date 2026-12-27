@@ -5,9 +5,7 @@ export interface AiProviderInfo {
   name: string;
   model: string;
   freeKeyUrl: string;
-  freeKeyLabel: string;
   supportsPdf: boolean;
-  note: string;
 }
 
 export const AI_PROVIDERS: Record<AiProviderId, AiProviderInfo> = {
@@ -16,29 +14,35 @@ export const AI_PROVIDERS: Record<AiProviderId, AiProviderInfo> = {
     name: "Google Gemini (Free Tier)",
     model: "gemini-2.5-flash",
     freeKeyUrl: "https://aistudio.google.com/apikey",
-    freeKeyLabel: "Get free Gemini API key",
     supportsPdf: true,
-    note: "Supports PDF & Images natively (recommended for Sri Lankan PDF payslips).",
   },
   groq: {
     id: "groq",
     name: "Groq Vision (Free Tier)",
     model: "meta-llama/llama-4-scout-17b-16e-instruct",
     freeKeyUrl: "https://console.groq.com/keys",
-    freeKeyLabel: "Get free Groq API key",
     supportsPdf: false,
-    note: "Ultra-fast vision extraction for PNG/JPG/WebP payslip screenshots.",
   },
   openrouter: {
     id: "openrouter",
     name: "OpenRouter (Free Models)",
     model: "google/gemini-2.0-flash-exp:free",
     freeKeyUrl: "https://openrouter.ai/keys",
-    freeKeyLabel: "Get free OpenRouter key",
     supportsPdf: false,
-    note: "Free community vision route for PNG/JPG/WebP payslip images.",
   },
 };
+
+export type PaysheetErrorCode = "key" | "pdf" | "empty" | "service";
+
+/** A failure the screen can put into the reader's own language. */
+export class PaysheetError extends Error {
+  constructor(
+    readonly code: PaysheetErrorCode,
+    readonly detail = ""
+  ) {
+    super(detail || code);
+  }
+}
 
 export interface ExtractedLineItem {
   label: string;
@@ -228,18 +232,19 @@ export async function analyzePaysheetWithAI(params: {
   file: File;
   provider: AiProviderId;
   apiKey: string;
+  /** Language for the short note that comes back */
+  language: string;
 }): Promise<PaysheetExtractionResult> {
-  const { file, provider, apiKey } = params;
+  const { file, provider, apiKey, language } = params;
+  const prompt = `${EXTRACTION_PROMPT}\nWrite confidenceNotes in ${language}.`;
   const trimmedKey = apiKey.trim();
   if (!trimmedKey) {
-    throw new Error("Please paste your session API key first, or click 'Try Sample Payslip'.");
+    throw new PaysheetError("key");
   }
 
   const providerInfo = AI_PROVIDERS[provider];
   if (file.type === "application/pdf" && !providerInfo.supportsPdf) {
-    throw new Error(
-      `${providerInfo.name} only accepts image files (PNG/JPG/WebP). Switch to Google Gemini (Free Tier) for direct PDF payslips, or upload a screenshot of your payslip.`
-    );
+    throw new PaysheetError("pdf");
   }
 
   const { base64, mimeType } = await fileToBase64(file);
@@ -256,7 +261,7 @@ export async function analyzePaysheetWithAI(params: {
         contents: [
           {
             parts: [
-              { text: EXTRACTION_PROMPT },
+              { text: prompt },
               {
                 inline_data: {
                   mime_type: mimeType,
@@ -275,9 +280,7 @@ export async function analyzePaysheetWithAI(params: {
 
     if (!res.ok) {
       const errBody = await res.text();
-      throw new Error(
-        `Gemini API error (${res.status}): ${errBody.slice(0, 220)}`
-      );
+      throw new PaysheetError("service", `(${res.status}): ${errBody.slice(0, 220)}`);
     }
 
     const data = (await res.json()) as {
@@ -287,7 +290,7 @@ export async function analyzePaysheetWithAI(params: {
     };
     const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
     if (!text) {
-      throw new Error("Gemini returned an empty response. Please try a clearer payslip image or PDF.");
+      throw new PaysheetError("empty");
     }
     return parseExtractionJson(text);
   }
@@ -317,7 +320,7 @@ export async function analyzePaysheetWithAI(params: {
         {
           role: "user",
           content: [
-            { type: "text", text: EXTRACTION_PROMPT },
+            { type: "text", text: prompt },
             {
               type: "image_url",
               image_url: {
@@ -332,9 +335,7 @@ export async function analyzePaysheetWithAI(params: {
 
   if (!res.ok) {
     const errBody = await res.text();
-    throw new Error(
-      `${providerInfo.name} error (${res.status}): ${errBody.slice(0, 220)}`
-    );
+    throw new PaysheetError("service", `(${res.status}): ${errBody.slice(0, 220)}`);
   }
 
   const data = (await res.json()) as {
@@ -342,7 +343,7 @@ export async function analyzePaysheetWithAI(params: {
   };
   const text = data.choices?.[0]?.message?.content;
   if (!text) {
-    throw new Error("AI model returned an empty response.");
+    throw new PaysheetError("empty");
   }
   return parseExtractionJson(text);
 }

@@ -1,20 +1,26 @@
 # LK Tax
 
-See where a Sri Lankan salary goes, rupee by rupee: income tax (APIT), EPF, ETF, what a raise is really worth, what Budget 2027 would change, and what to do about it. Everything runs in the browser.
+See where a Sri Lankan salary goes, rupee by rupee: income tax (APIT), EPF, ETF, what a raise is really worth, what Budget 2027 would change, and what to do about it. Everything runs in the browser, in English, Sinhala and Tamil.
 
 ## How it works
 
 One screen at a time, with no page scroll. Tap anywhere to go on, tap the left edge to go back, or swipe, use the arrow keys, or flick the wheel. The bars at the top and the grid button jump to any stage. Hover over a chart, or press and hold on a phone, for exact figures.
 
+**Play my story** on the first screen runs through every stage by itself. A tap stops it.
+
+The language follows the browser at first, and the menu at the top changes it. Budget 2027 rules are under Pay details.
+
 You can edit both ends of the dock: type what you earn, or type what you want to keep. All stages share one canvas, and the same dots fly from one picture to the next.
 
 | Stage | Question it answers |
 | --- | --- |
-| What you keep | How much of my pay is mine? |
+| Payday | How much of my pay is mine? A month of pay pours into tax, EPF and yours |
 | Money map | Where does every rupee the company spends end up? |
 | Tax bands | Why is my top rate not my real rate? The area of the steps is the tax |
+| Your work day | Until what time each day do I work for tax? |
 | Your year in days | How long do I work for tax? |
 | Your next 100 | What happens to the next rupees I earn? |
+| Bigger salaries | How does tax grow as pay grows? |
 | Raises | What is a raise worth after tax and inflation? |
 | Job or contract | What does the same money become under each contract? |
 | Budget 2027 | What would the proposal give me? |
@@ -56,9 +62,10 @@ You can edit both ends of the dock: type what you earn, or type what you want to
 - `src/lib/tax-engine.ts` is the monthly salary engine.
 - `src/lib/profile.ts` covers the full year, planning and projections.
 - `src/lib/moves.ts` ranks the actions.
-- `src/components/stages.tsx` has the words and picture for each stage.
+- `src/components/stages.ts` picks the words and picture for each stage.
+- `src/lib/i18n/` holds every word. `en.ts` sets the shape, so a line missing from `si.ts` or `ta.ts` fails the build.
 - `src/components/stage/` is the dot canvas and the layouts it moves between.
-- `src/app/globals.css` and `THEMES` in `src/components/hooks.ts` hold the six colour themes.
+- `src/app/globals.css` and `THEMES` in `src/components/hooks.ts` hold the ten colour themes.
 
 ## Development
 

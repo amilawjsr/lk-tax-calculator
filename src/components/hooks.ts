@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { DICTS, type Lang } from "@/lib/i18n";
 
 /** Eases a number towards its target. The first value is shown as is. */
 export function useTween(target: number, ms = 700): number {
@@ -53,11 +54,15 @@ export function useToday(): Date | null {
 
 /** Must match the palettes in globals.css. Each trio is checked for colour-blind separation. */
 export const THEMES = [
+  { id: "forest", name: "Forest", ground: "#062a1e", keep: "#a6f4c5", tax: "#ff7355", epf: "#ffd04a" },
   { id: "cobalt", name: "Cobalt", ground: "#1b2acb", keep: "#8fe3ff", tax: "#ff6a5b", epf: "#ffd23f" },
   { id: "lagoon", name: "Lagoon", ground: "#06212a", keep: "#3db2da", tax: "#ff5a66", epf: "#f2c230" },
-  { id: "tea", name: "Tea", ground: "#0e3b2f", keep: "#a9e8f0", tax: "#ff7355", epf: "#ffd04a" },
   { id: "plum", name: "Plum", ground: "#4a0f3a", keep: "#8ed8ff", tax: "#ff6b4a", epf: "#ffd35a" },
+  { id: "night", name: "Night", ground: "#101114", keep: "#7cc7ff", tax: "#ff6a5b", epf: "#ffd23f" },
+  { id: "ember", name: "Ember", ground: "#3a0f12", keep: "#9be0f5", tax: "#ff7a4d", epf: "#ffd66b" },
+  { id: "leaf", name: "Leaf", ground: "#ddefe0", keep: "#0b6fa0", tax: "#da3b2a", epf: "#c48a00" },
   { id: "mist", name: "Mist", ground: "#e9f2f0", keep: "#0b7fa8", tax: "#e4432d", epf: "#d99a00" },
+  { id: "jasmine", name: "Jasmine", ground: "#fbf3d6", keep: "#14639e", tax: "#d9382b", epf: "#c48a00" },
   { id: "clay", name: "Clay", ground: "#f6d9cc", keep: "#1d4ed8", tax: "#c81e3a", epf: "#b87400" },
 ] as const;
 
@@ -70,8 +75,11 @@ export function useTheme() {
       watcher.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
       return () => watcher.disconnect();
     },
-    () => (document.documentElement.dataset.theme as ThemeId | undefined) ?? "cobalt",
-    () => "cobalt" as ThemeId
+    () => {
+      const chosen = document.documentElement.dataset.theme;
+      return THEMES.find((t) => t.id === chosen)?.id ?? "forest";
+    },
+    (): ThemeId => "forest"
   );
   const setTheme = useCallback((id: ThemeId) => {
     document.documentElement.dataset.theme = id;
@@ -84,4 +92,42 @@ export function useTheme() {
     }
   }, []);
   return { theme, setTheme };
+}
+
+/** The language lives on <html lang>, where the font rules and screen readers need it anyway. */
+export function useLang() {
+  const lang = useSyncExternalStore(
+    (notify) => {
+      const watcher = new MutationObserver(notify);
+      watcher.observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
+      return () => watcher.disconnect();
+    },
+    () => (document.documentElement.lang in DICTS ? (document.documentElement.lang as Lang) : "en"),
+    (): Lang => "en"
+  );
+  const setLang = useCallback((id: Lang) => {
+    document.documentElement.lang = id;
+    try {
+      localStorage.setItem("lang", id);
+    } catch {
+      // Private browsing: the choice just lasts for this visit
+    }
+  }, []);
+  return { lang, setLang, d: DICTS[lang] };
+}
+
+/** Climbs from zero once `wait` seconds have passed, then follows later changes at once. */
+export function useCount(target: number, wait: number, time: number): number {
+  const [progress, setProgress] = useState(0);
+  useEffect(() => {
+    const quick = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const start = performance.now() + wait * 1000;
+    let frame = requestAnimationFrame(function tick(now) {
+      const t = quick ? 1 : Math.min(1, Math.max(0, (now - start) / (time * 1000)));
+      setProgress(t);
+      if (t < 1) frame = requestAnimationFrame(tick);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [wait, time]);
+  return target * progress;
 }

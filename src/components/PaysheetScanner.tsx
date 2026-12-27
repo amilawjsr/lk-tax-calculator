@@ -19,11 +19,12 @@ import {
 import {
   AI_PROVIDERS,
   SAMPLE_LK_PAYSLIP_RESULT,
+  PaysheetError,
   analyzePaysheetWithAI,
   type AiProviderId,
-  type ExtractedLineItem,
   type PaysheetExtractionResult,
 } from "@/lib/paysheet-analyzer";
+import { useLang } from "./hooks";
 import { formatLKR, formatPercent } from "@/lib/formatters";
 import { calculateSalary, type SalaryInput } from "@/lib/tax-engine";
 
@@ -32,21 +33,12 @@ interface PaysheetScannerProps {
   onApplyToCalculator: (next: SalaryInput) => void;
 }
 
-const CATEGORY_LABELS: Record<ExtractedLineItem["category"], string> = {
-  basic: "Basic · EPF + APIT",
-  fixed_epf: "Fixed · EPF + APIT",
-  variable_non_epf: "Variable · APIT Only",
-  exempt_reimbursement: "Exempt Claim",
-  apit_tax: "Reported APIT",
-  employee_epf: "Reported EPF 8%",
-  employer_contribution: "Employer EPF/ETF",
-  other_deduction: "Other Deduction",
-};
-
 export function PaysheetScanner({
   salaryState,
   onApplyToCalculator,
 }: PaysheetScannerProps) {
+  const { lang, d } = useLang();
+  const w = d.scan;
   // Strictly kept in ephemeral React state (RAM only) — never persisted anywhere.
   const [provider, setProvider] = useState<AiProviderId>("gemini");
   const [apiKey, setApiKey] = useState<string>("");
@@ -82,11 +74,11 @@ export function PaysheetScanner({
       "application/pdf",
     ];
     if (!allowed.includes(file.type)) {
-      setError("Please upload a PNG, JPG, WebP image, or PDF payslip.");
+      setError(w.error.type);
       return;
     }
     if (file.size > 10 * 1024 * 1024) {
-      setError("File exceeds 10 MB limit. Please upload a smaller payslip.");
+      setError(w.error.size);
       return;
     }
     setError(null);
@@ -95,7 +87,7 @@ export function PaysheetScanner({
 
   const handleAnalyze = async () => {
     if (!selectedFile) {
-      setError("Please drag & drop or select a payslip image/PDF first.");
+      setError(w.error.file);
       return;
     }
     setError(null);
@@ -105,11 +97,16 @@ export function PaysheetScanner({
         file: selectedFile,
         provider,
         apiKey,
+        language: { en: "English", si: "Sinhala", ta: "Tamil" }[lang],
       });
       setResult(extracted);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Failed to analyze payslip."
+        !(err instanceof PaysheetError)
+          ? w.error.other
+          : err.code === "service"
+            ? w.error.service(err.detail)
+            : w.error[err.code]
       );
     } finally {
       setIsAnalyzing(false);
@@ -153,9 +150,7 @@ export function PaysheetScanner({
 
   return (
     <div className="grid grid-cols-1 gap-6 items-start">
-      {/* LEFT PANEL: BYOK CONFIG + DRAG & DROP UPLOAD */}
       <aside className="space-y-4">
-        {/* Zero-Storage Privacy Guarantee Card */}
         <div className="rounded-xl border border-ink bg-ground p-4">
           <div className="flex items-start gap-3">
             <ShieldCheck
@@ -164,24 +159,23 @@ export function PaysheetScanner({
             />
             <div className="space-y-1 text-[0.95rem]">
               <p className="text-[0.95rem] font-semibold text-ink">
-                Nothing is saved
+                {w.safe}
               </p>
               <p className="text-soft leading-relaxed">
-                Your key and payslip stay in this tab&apos;s memory and go only to the provider you choose. Closing or refreshing the tab wipes both.
+                {w.safeNote}
               </p>
             </div>
           </div>
         </div>
 
-        {/* Free AI Provider & BYOK Input */}
         <div className="rounded-xl border border-line bg-ground p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div>
               <p className="text-[0.95rem] text-soft">
-                Reading is done by an AI model, using your own free key
+                {w.by}
               </p>
               <h2 className="text-[0.95rem] font-medium mt-0.5">
-                Choose a provider
+                {w.choose}
               </h2>
             </div>
             {(apiKey || selectedFile || result) && (
@@ -191,12 +185,11 @@ export function PaysheetScanner({
                 className="inline-flex items-center gap-1 rounded-md border border-mute px-2 py-1 text-[0.95rem] text-soft hover:border-ink hover:text-ink transition-colors cursor-pointer"
               >
                 <Trash2 className="h-3 w-3" />
-                Clear
+                {w.clear}
               </button>
             )}
           </div>
 
-          {/* Provider selector */}
           <div className="grid grid-cols-3 gap-1.5">
             {(["gemini", "groq", "openrouter"] as const).map((id) => (
               <button
@@ -229,23 +222,22 @@ export function PaysheetScanner({
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1 font-medium text-ink underline underline-offset-2 shrink-0"
             >
-              {providerInfo.freeKeyLabel}
+              {w.getKey}
               <ExternalLink className="h-3 w-3" />
             </a>
           </div>
 
-          {/* Ephemeral API Key Field */}
           <div className="space-y-1.5">
             <label className="flex items-center gap-1.5 text-[0.95rem] font-medium">
               <KeyRound className="h-3.5 w-3.5 text-soft" />
-              API key, not saved
+              {w.key}
             </label>
             <div className="relative flex items-center">
               <input
                 type={showKey ? "text" : "password"}
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
-                placeholder={`Paste your free ${providerInfo.name} key...`}
+                placeholder={w.paste}
                 autoComplete="off"
                 spellCheck={false}
                 className="w-full rounded-lg border border-mute bg-ground py-2 pl-3 pr-9 text-[0.95rem] text-ink outline-none focus:border-ink"
@@ -253,7 +245,7 @@ export function PaysheetScanner({
               <button
                 type="button"
                 onClick={() => setShowKey((v) => !v)}
-                aria-label={showKey ? "Hide API key" : "Show API key"}
+                aria-label={showKey ? w.hideKey : w.showKey}
                 className="absolute right-2.5 text-soft hover:text-ink cursor-pointer"
               >
                 {showKey ? (
@@ -264,11 +256,10 @@ export function PaysheetScanner({
               </button>
             </div>
             <p className="text-[0.95rem] text-soft">
-              {providerInfo.note}
+              {w[provider]}
             </p>
           </div>
 
-          {/* Drag & Drop Payslip Upload Zone */}
           <div
             onDragOver={(e) => {
               e.preventDefault();
@@ -311,8 +302,7 @@ export function PaysheetScanner({
                   {selectedFile.name}
                 </p>
                 <p className="text-[0.95rem] text-soft">
-                  {(selectedFile.size / 1024).toFixed(1)} KB · Click or drop to
-                  replace
+                  {w.replace((selectedFile.size / 1024).toFixed(0))}
                 </p>
               </div>
             ) : (
@@ -322,10 +312,10 @@ export function PaysheetScanner({
                   strokeWidth={1.5}
                 />
                 <p className="text-[0.95rem] font-medium text-ink">
-                  Drop your payslip here, or tap to choose
+                  {w.drop}
                 </p>
                 <p className="text-[0.95rem] text-soft">
-                  PNG, JPG, WebP {providerInfo.supportsPdf ? "or PDF" : "(switch to Gemini for PDF)"} · Max 10 MB
+                  {providerInfo.supportsPdf ? w.types : w.typesNoPdf}
                 </p>
               </div>
             )}
@@ -338,7 +328,6 @@ export function PaysheetScanner({
             </div>
           )}
 
-          {/* Action Buttons */}
           <div className="flex flex-col sm:flex-row gap-2">
             <button
               type="button"
@@ -349,12 +338,12 @@ export function PaysheetScanner({
               {isAnalyzing ? (
                 <>
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Reading...
+                  {w.reading}
                 </>
               ) : (
                 <>
                   <Sparkles className="h-3.5 w-3.5" />
-                  Read payslip
+                  {w.read}
                 </>
               )}
             </button>
@@ -366,13 +355,12 @@ export function PaysheetScanner({
               }}
               className="rounded-lg border border-mute px-3 py-2.5 text-[0.95rem] font-medium text-ink hover:border-ink transition-colors cursor-pointer"
             >
-              Try a sample
+              {w.sample}
             </button>
           </div>
         </div>
       </aside>
 
-      {/* RIGHT PANEL: EXTRACTED MAPPING & IRD PAYROLL AUDIT */}
       <div className="space-y-5">
         {!result || !auditBreakdown ? (
           <div className="rounded-xl border border-dashed border-mute bg-ground p-10 text-center space-y-3">
@@ -381,28 +369,29 @@ export function PaysheetScanner({
               strokeWidth={1.25}
             />
             <h3 className="text-[0.95rem] font-medium">
-              No payslip yet
+              {w.empty}
             </h3>
             <p className="mx-auto max-w-md text-[0.95rem] text-soft leading-relaxed">
-              Once read, each line is sorted into basic pay, allowances and deductions, and your employer&apos;s tax and EPF are checked against the rules.
+              {w.emptyNote}
             </p>
           </div>
         ) : (
           <>
-            {/* Top Audit Header & Apply CTA */}
             <div className="rounded-xl border border-ink bg-ink p-5 text-ground flex flex-wrap items-center justify-between gap-4">
               <div>
                 <p className="text-[0.95rem] opacity-75">
-                  {result.isDemo ? "Sample payslip" : "Your payslip"}{" "}
-                  {result.payPeriod ? `· ${result.payPeriod}` : ""}
+                  {result.isDemo ? w.sampleSlip : w.yourSlip}
+                  {result.payPeriod && !result.isDemo ? `, ${result.payPeriod}` : ""}
                 </p>
                 <h3 className="text-lg font-semibold tracking-tight mt-0.5">
-                  {result.employerName || "Mapped Salary Breakdown"}
+                  {result.employerName || w.yourSlip}
                 </h3>
                 <p className="text-[0.95rem] opacity-80 mt-1 tabular-nums">
-                  Gross {formatLKR(auditBreakdown.grossMonthly)} → Net{" "}
-                  {formatLKR(auditBreakdown.netMonthly)} (Eff. Tax{" "}
-                  {formatPercent(auditBreakdown.effectiveTaxRate)})
+                  {w.summary(
+                    formatLKR(auditBreakdown.grossMonthly),
+                    formatLKR(auditBreakdown.netMonthly),
+                    formatPercent(auditBreakdown.effectiveTaxRate)
+                  )}
                 </p>
               </div>
               <button
@@ -410,20 +399,19 @@ export function PaysheetScanner({
                 onClick={handleApply}
                 className="inline-flex items-center gap-2 rounded-lg bg-ground px-4 py-2.5 text-[0.95rem] font-semibold text-ink hover:opacity-90 transition-opacity cursor-pointer"
               >
-                Use these figures
+                {w.use}
                 <ArrowRight className="h-3.5 w-3.5" />
               </button>
             </div>
 
-            {/* Automated IRD APIT & EPF Audit Check */}
             <section className="rounded-xl border border-line bg-ground p-5 space-y-4">
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-[0.95rem] text-soft">
-                    Is your payslip right?
+                    {w.right}
                   </p>
                   <h3 className="text-[0.95rem] font-medium mt-0.5">
-                    What it says against what the rules say
+                    {w.against}
                   </h3>
                 </div>
                 <CheckCircle2 className="h-4 w-4 text-ink" />
@@ -432,56 +420,55 @@ export function PaysheetScanner({
               <div className="grid grid-cols-1 gap-3 text-[0.95rem] tabular-nums">
                 <div className="rounded-lg border border-line p-3">
                   <span className="text-[0.95rem] text-soft">
-                    Income tax
+                    {w.incomeTax}
                   </span>
                   <p className="mt-1 text-[0.95rem] font-semibold">
                     {formatLKR(auditBreakdown.apitMonthly)}
                   </p>
                   <p className="mt-1 text-[0.95rem] text-soft">
                     {apitVariance === null
-                      ? "Not shown on slip"
+                      ? w.notShown
                       : Math.abs(apitVariance) <= 50
-                        ? "Matches payslip ✓"
-                        : `Slip ${apitVariance > 0 ? "over" : "under"} by ${formatLKR(Math.abs(apitVariance))}`}
+                        ? w.matches
+                        : (apitVariance > 0 ? w.over : w.under)(formatLKR(Math.abs(apitVariance)))}
                   </p>
                 </div>
 
                 <div className="rounded-lg border border-line p-3">
                   <span className="text-[0.95rem] text-soft">
-                    Employee EPF (8%)
+                    {w.employeeEpf}
                   </span>
                   <p className="mt-1 text-[0.95rem] font-semibold">
                     {formatLKR(auditBreakdown.employeeEpfMonthly)}
                   </p>
                   <p className="mt-1 text-[0.95rem] text-soft">
                     {epfVariance === null
-                      ? "Not shown on slip"
+                      ? w.notShown
                       : Math.abs(epfVariance) <= 50
-                        ? "Matches payslip ✓"
-                        : `Slip ${epfVariance > 0 ? "over" : "under"} by ${formatLKR(Math.abs(epfVariance))}`}
+                        ? w.matches
+                        : (epfVariance > 0 ? w.over : w.under)(formatLKR(Math.abs(epfVariance)))}
                   </p>
                 </div>
 
                 <div className="rounded-lg border border-line p-3">
                   <span className="text-[0.95rem] text-soft">
-                    Take-home
+                    {w.takeHome}
                   </span>
                   <p className="mt-1 text-[0.95rem] font-semibold">
                     {formatLKR(auditBreakdown.netMonthly)}
                   </p>
                   <p className="mt-1 text-[0.95rem] text-soft">
                     {result.payslipReportedNet !== null
-                      ? `Slip printed: ${formatLKR(result.payslipReportedNet)}`
-                      : "Derived from components"}
+                      ? w.printed(formatLKR(result.payslipReportedNet))
+                      : w.derived}
                   </p>
                 </div>
               </div>
             </section>
 
-            {/* Mapped Component Line Items */}
             <section className="rounded-xl border border-line bg-ground p-5 space-y-3">
               <p className="text-[0.95rem] text-soft">
-                Line by line
+                {w.lines}
               </p>
               <div className="divide-y divide-line">
                 {result.lineItems.map((item, idx) => (
@@ -491,7 +478,7 @@ export function PaysheetScanner({
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <span className="shrink-0 rounded border border-line bg-lift px-1.5 py-0.5 text-[0.95rem] text-soft">
-                        {CATEGORY_LABELS[item.category]}
+                        {w.cat[item.category]}
                       </span>
                       <span className="truncate text-ink font-medium">
                         {item.label}
@@ -505,7 +492,7 @@ export function PaysheetScanner({
               </div>
               {result.confidenceNotes && (
                 <p className="pt-2 border-t border-line text-[0.95rem] text-soft">
-                  Note: {result.confidenceNotes}
+                  {w.note(result.isDemo ? w.sampleNote : result.confidenceNotes)}
                 </p>
               )}
             </section>

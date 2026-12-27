@@ -1,7 +1,19 @@
 @import "tailwindcss";
 
-/* Six palettes, listed again in hooks.ts. Money colours checked for colour-blind separation. */
+/* Ten palettes, listed again in hooks.ts. Money colours checked for colour-blind separation. */
 :root {
+  color-scheme: dark;
+  --ground: #062a1e;
+  --lift: #0e3b2b;
+  --ink: #f1faf4;
+  --soft: #b2d1c1;
+  --mute: #77a08d;
+  --line: #1f5240;
+  --keep: #a6f4c5;
+  --tax: #ff7355;
+  --epf: #ffd04a;
+}
+[data-theme="cobalt"] {
   color-scheme: dark;
   --ground: #1b2acb;
   --lift: #2b3bdc;
@@ -25,18 +37,6 @@
   --tax: #ff5a66;
   --epf: #f2c230;
 }
-[data-theme="tea"] {
-  color-scheme: dark;
-  --ground: #0e3b2f;
-  --lift: #174b3d;
-  --ink: #f2f8f0;
-  --soft: #b8d4c8;
-  --mute: #7fa797;
-  --line: #2b6250;
-  --keep: #a9e8f0;
-  --tax: #ff7355;
-  --epf: #ffd04a;
-}
 [data-theme="plum"] {
   color-scheme: dark;
   --ground: #4a0f3a;
@@ -49,6 +49,42 @@
   --tax: #ff6b4a;
   --epf: #ffd35a;
 }
+[data-theme="night"] {
+  color-scheme: dark;
+  --ground: #101114;
+  --lift: #1c1e23;
+  --ink: #f5f6f8;
+  --soft: #b5b9c2;
+  --mute: #80858f;
+  --line: #32353d;
+  --keep: #7cc7ff;
+  --tax: #ff6a5b;
+  --epf: #ffd23f;
+}
+[data-theme="ember"] {
+  color-scheme: dark;
+  --ground: #3a0f12;
+  --lift: #4c191c;
+  --ink: #fff3ee;
+  --soft: #e3bfb9;
+  --mute: #ae8580;
+  --line: #653034;
+  --keep: #9be0f5;
+  --tax: #ff7a4d;
+  --epf: #ffd66b;
+}
+[data-theme="leaf"] {
+  color-scheme: light;
+  --ground: #ddefe0;
+  --lift: #f1faf2;
+  --ink: #0c2a1a;
+  --soft: #3c5b48;
+  --mute: #7a9684;
+  --line: #bcd6c1;
+  --keep: #0b6fa0;
+  --tax: #da3b2a;
+  --epf: #c48a00;
+}
 [data-theme="mist"] {
   color-scheme: light;
   --ground: #e9f2f0;
@@ -60,6 +96,18 @@
   --keep: #0b7fa8;
   --tax: #e4432d;
   --epf: #d99a00;
+}
+[data-theme="jasmine"] {
+  color-scheme: light;
+  --ground: #fbf3d6;
+  --lift: #fffbec;
+  --ink: #2b2409;
+  --soft: #625832;
+  --mute: #978c62;
+  --line: #e2d6ab;
+  --keep: #14639e;
+  --tax: #d9382b;
+  --epf: #c48a00;
 }
 [data-theme="clay"] {
   color-scheme: light;
@@ -84,7 +132,7 @@
   --color-keep: var(--keep);
   --color-tax: var(--tax);
   --color-epf: var(--epf);
-  --font-sans: var(--font-yaldevi), system-ui, sans-serif;
+  --font-sans: var(--font-yaldevi), var(--font-tamil), system-ui, sans-serif;
   --ease-out-soft: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
@@ -107,6 +155,20 @@ body {
   letter-spacing: -0.035em;
   line-height: 1.02;
   text-wrap: balance;
+}
+
+/* Sinhala and Tamil letters stack above and below the line, so they need air */
+:lang(si) .display,
+:lang(ta) .display {
+  letter-spacing: -0.01em;
+  line-height: 1.22;
+  text-wrap: pretty;
+}
+:lang(si) .words .display {
+  --size: 0.8;
+}
+:lang(ta) .words .display {
+  --size: 0.7;
 }
 
 .display b {
@@ -195,7 +257,7 @@ body {
   z-index: 1;
 }
 .words .display {
-  font-size: clamp(1.75rem, min(8.4vw, 5.2vh), 3.4rem);
+  font-size: calc(clamp(1.75rem, min(8.4vw, 5.2vh), 3.4rem) * var(--size, 1));
 }
 .note {
   margin-top: 0.4rem;
@@ -211,6 +273,10 @@ body {
 }
 .controls > * {
   min-width: 0;
+}
+.controls:has(.pill) {
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
 }
 .controls > :has(.range) {
   flex: 1;
@@ -234,7 +300,7 @@ body {
     align-self: center;
   }
   .words .display {
-    font-size: clamp(1.75rem, min(4.2vw, 8.5vh), 4.5rem);
+    font-size: calc(clamp(1.75rem, min(4.2vw, 8.5vh), 4.5rem) * var(--size, 1));
   }
   .note {
     margin-top: 1.1rem;
@@ -255,7 +321,11 @@ body {
 }
 /* Short screens give the picture the room, and drop the small print */
 @media (max-height: 600px) {
-  .words:has(.range) .note,
+  .note {
+    font-size: 0.9rem;
+    line-height: 1.25;
+  }
+  .words:has(.range, .pill) .note,
   .hint {
     display: none;
   }
@@ -308,14 +378,27 @@ body {
   opacity: 0.25;
   pointer-events: none;
 }
+.icon {
+  display: grid;
+  place-items: center;
+  width: 2.6rem;
+  height: 2.75rem;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.icon:hover {
+  background: var(--lift);
+}
 .pill {
   align-self: flex-start;
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
   min-height: 2.75rem;
-  padding: 0 1.1rem;
+  padding: 0.3rem 1.1rem;
   border-radius: 999px;
+  line-height: 1.25;
+  text-align: left;
   background: var(--ink);
   color: var(--ground);
   font-weight: 500;
@@ -329,6 +412,15 @@ body {
   from {
     opacity: 0;
     translate: 0 8px;
+  }
+}
+/* While the story plays, the current bar fills as its stage runs */
+.filling {
+  animation: fill var(--time) linear both;
+}
+@keyframes fill {
+  from {
+    transform: scaleX(0);
   }
 }
 .beckon {
