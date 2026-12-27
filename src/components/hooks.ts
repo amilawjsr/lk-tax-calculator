@@ -23,39 +23,20 @@ export function useTween(target: number, ms = 700): number {
   return value;
 }
 
-export function useSize<T extends Element>() {
+/** Where an element sits on the screen, kept current as the layout changes. */
+export function useRect<T extends Element>() {
   const [node, ref] = useState<T | null>(null);
-  const [size, setSize] = useState({ w: 0, h: 0 });
+  const [rect, setRect] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   useEffect(() => {
     if (!node) return;
-    const watcher = new ResizeObserver(([entry]) => {
-      setSize({ w: entry.contentRect.width, h: entry.contentRect.height });
+    const watcher = new ResizeObserver(() => {
+      const b = node.getBoundingClientRect();
+      setRect({ x: b.left, y: b.top, w: b.width, h: b.height });
     });
     watcher.observe(node);
     return () => watcher.disconnect();
   }, [node]);
-  return { ref, ...size };
-}
-
-/** True once the element has been scrolled into view. */
-export function useSeen<T extends Element>() {
-  const [node, ref] = useState<T | null>(null);
-  const [seen, setSeen] = useState(false);
-  useEffect(() => {
-    if (!node) return;
-    const watcher = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          setSeen(true);
-          watcher.disconnect();
-        }
-      },
-      { threshold: 0.15, rootMargin: "0px 0px -8% 0px" }
-    );
-    watcher.observe(node);
-    return () => watcher.disconnect();
-  }, [node]);
-  return { ref, seen };
+  return { ref, rect };
 }
 
 const never = () => () => {};
@@ -70,24 +51,37 @@ export function useToday(): Date | null {
   return day ? new Date(day) : null;
 }
 
-export function useDark() {
-  const dark = useSyncExternalStore(
+/** Must match the palettes in globals.css. Each trio is checked for colour-blind separation. */
+export const THEMES = [
+  { id: "cobalt", name: "Cobalt", ground: "#1b2acb", keep: "#8fe3ff", tax: "#ff6a5b", epf: "#ffd23f" },
+  { id: "lagoon", name: "Lagoon", ground: "#06212a", keep: "#3db2da", tax: "#ff5a66", epf: "#f2c230" },
+  { id: "tea", name: "Tea", ground: "#0e3b2f", keep: "#a9e8f0", tax: "#ff7355", epf: "#ffd04a" },
+  { id: "plum", name: "Plum", ground: "#4a0f3a", keep: "#8ed8ff", tax: "#ff6b4a", epf: "#ffd35a" },
+  { id: "mist", name: "Mist", ground: "#e9f2f0", keep: "#0b7fa8", tax: "#e4432d", epf: "#d99a00" },
+  { id: "clay", name: "Clay", ground: "#f6d9cc", keep: "#1d4ed8", tax: "#c81e3a", epf: "#b87400" },
+] as const;
+
+export type ThemeId = (typeof THEMES)[number]["id"];
+
+export function useTheme() {
+  const theme = useSyncExternalStore(
     (notify) => {
       const watcher = new MutationObserver(notify);
-      watcher.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+      watcher.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
       return () => watcher.disconnect();
     },
-    () => document.documentElement.classList.contains("dark"),
-    () => false
+    () => (document.documentElement.dataset.theme as ThemeId | undefined) ?? "cobalt",
+    () => "cobalt" as ThemeId
   );
-  const toggle = useCallback(() => {
-    const next = !document.documentElement.classList.contains("dark");
-    document.documentElement.classList.toggle("dark", next);
+  const setTheme = useCallback((id: ThemeId) => {
+    document.documentElement.dataset.theme = id;
+    const ground = THEMES.find((t) => t.id === id)?.ground;
+    if (ground) document.querySelector('meta[name="theme-color"]')?.setAttribute("content", ground);
     try {
-      localStorage.setItem("theme", next ? "dark" : "light");
+      localStorage.setItem("colours", id);
     } catch {
       // Private browsing: the choice just lasts for this visit
     }
   }, []);
-  return { dark, toggle };
+  return { theme, setTheme };
 }

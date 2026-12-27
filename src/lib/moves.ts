@@ -12,6 +12,10 @@ import { OTHER_RATES } from "./tax-regimes";
 export interface Move {
   id: string;
   title: string;
+  /** One or two words for the bubble */
+  tag: string;
+  /** What to do, in one breath */
+  how: string;
   /** Yearly LKR this is worth */
   value: number;
   /** What the number means, read straight after it */
@@ -41,6 +45,8 @@ export function findMoves(p: Profile, inflation: number): Move[] {
   const standStillGross = gross * standStill * 12;
   moves.push({
     id: "raise",
+    tag: employee ? "Ask for a raise" : "Raise rates",
+    how: `Ask for ${pct(standStill)} or more. Less is a pay cut after inflation.`,
     title: employee
       ? `Open your next review at ${pct(standStill)}, not zero`
       : `Raise your rates ${pct(standStill)} this year`,
@@ -55,6 +61,8 @@ export function findMoves(p: Profile, inflation: number): Move[] {
     if (saved > 1) {
       moves.push({
         id: "budget",
+        tag: "April tax cut",
+        how: `Send LKR ${n(saved / 12)} a month straight to savings from April.`,
         title: "Give the April 2027 tax cut a job before it lands",
         value: saved,
         unit: "a year, if Budget 2027 passes",
@@ -70,6 +78,8 @@ export function findMoves(p: Profile, inflation: number): Move[] {
       if (gain > 1) {
         moves.push({
           id: "bonus",
+          tag: "Bonus timing",
+          how: "Ask to be paid after 1 April, once the new rates are law.",
           title: "Ask for the bonus after 1 April",
           value: gain,
           unit: "once, on this bonus",
@@ -87,6 +97,8 @@ export function findMoves(p: Profile, inflation: number): Move[] {
     if (saved > 1) {
       moves.push({
         id: "solar",
+        tag: "Solar panels",
+        how: "Claim up to LKR 600,000 a year of the cost in your return.",
         title: "Putting up solar? Claim it",
         value: saved,
         unit: "a year in tax back",
@@ -103,6 +115,8 @@ export function findMoves(p: Profile, inflation: number): Move[] {
     if (saved > 1) {
       moves.push({
         id: "donation",
+        tag: "Charity",
+        how: "Give LKR 75,000 to an approved charity and keep the receipt.",
         title: "Give through an approved charity",
         value: saved,
         unit: "a year back on LKR 75,000 given",
@@ -123,6 +137,8 @@ export function findMoves(p: Profile, inflation: number): Move[] {
       const viaPay = salaryOf({ ...p, variable: p.variable + claim });
       moves.push({
         id: "claims",
+        tag: "Work costs",
+        how: `Claim work costs with receipts. Your salary is taxed at ${pct(now.marginalTaxRate, 0)}, a claim is not.`,
         title: "Claim work costs, do not absorb them",
         value: (cheaper.netMonthly - viaPay.netMonthly) * 12,
         unit: `a year for each LKR ${n(claim)} a month`,
@@ -136,6 +152,8 @@ export function findMoves(p: Profile, inflation: number): Move[] {
         moved.totalEmployerContributionsMonthly - now.totalEmployerContributionsMonthly;
       moves.push({
         id: "basic",
+        tag: "Allowance to basic",
+        how: "Ask to fold allowances into basic pay. Your employer then adds 15%.",
         title: "Move allowances into basic pay",
         value: extra * 12,
         unit: "a year more from your employer",
@@ -146,6 +164,8 @@ export function findMoves(p: Profile, inflation: number): Move[] {
       const on = salaryOf({ ...p, epf: true });
       moves.push({
         id: "epf",
+        tag: "Missing EPF",
+        how: "Ask your employer why no EPF or ETF is paid.",
         title: "Check why you have no EPF",
         value: on.totalEmployerContributionsMonthly * 12,
         unit: "a year your employer should add",
@@ -159,6 +179,8 @@ export function findMoves(p: Profile, inflation: number): Move[] {
     if (saved > 1) {
       moves.push({
         id: "cap",
+        tag: "15% ceiling",
+        how: "Bring every payment in through a Sri Lankan bank, and keep the proof.",
         title: "Protect your 15% ceiling",
         value: saved,
         unit: "a year you would lose without it",
@@ -171,6 +193,8 @@ export function findMoves(p: Profile, inflation: number): Move[] {
     if (kept > 1) {
       moves.push({
         id: "costs",
+        tag: "Business costs",
+        how: "Record every business bill. You pay tax on profit, not on sales.",
         title: "Record every business cost",
         value: kept,
         unit: `a year for each LKR ${n(costs)} a month`,
@@ -183,6 +207,8 @@ export function findMoves(p: Profile, inflation: number): Move[] {
   if (x.interest > 0 && year.assessable <= year.regime.annualRelief) {
     moves.push({
       id: "interest",
+      tag: "Bank interest",
+      how: "Give your bank a self-declaration so it stops taking 10%.",
       title: "Stop the bank taking 10% of your interest",
       value: x.interest * OTHER_RATES.interestAit,
       unit: "a year back",
@@ -194,6 +220,8 @@ export function findMoves(p: Profile, inflation: number): Move[] {
     if (short > 1) {
       moves.push({
         id: "interest-gap",
+        tag: "Interest tax",
+        how: "Set this aside. The bank only takes the first 10%.",
         title: "Set aside the rest of the tax on your interest",
         value: short,
         unit: "a year still owed",

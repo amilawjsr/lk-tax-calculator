@@ -25,14 +25,11 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#e9f2f0" },
-    { media: "(prefers-color-scheme: dark)", color: "#06212a" },
-  ],
+  themeColor: "#1b2acb",
 };
 
-// Runs before first paint so a dark-mode visitor never sees a light flash
-const themeScript = `try{var t=localStorage.getItem("theme");if(t==="dark"||(!t&&matchMedia("(prefers-color-scheme: dark)").matches))document.documentElement.classList.add("dark")}catch(e){}`;
+// Runs before first paint so a chosen colour theme never flashes
+const themeScript = `try{var t=localStorage.getItem("colours");if(t)document.documentElement.dataset.theme=t}catch(e){}`;
 
 export default function RootLayout({
   children,

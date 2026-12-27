@@ -1,12 +1,15 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef } from "react";
 import { X } from "lucide-react";
 import { formatNumber } from "@/lib/formatters";
 import { toSalaryInput, type Profile } from "@/lib/profile";
 import type { SalaryBreakdown } from "@/lib/tax-engine";
 import { PaysheetScanner } from "./PaysheetScanner";
+import { EXTRA_FIELDS } from "./stages";
 import { Choice, MoneyInput } from "./ui";
+
+export type DetailsTab = "parts" | "extras" | "scan";
 
 const PARTS = [
   { key: "basic", name: "Basic pay", note: "Taxed, and earns EPF" },
@@ -17,20 +20,23 @@ const PARTS = [
 ] as const;
 
 export function DetailsSheet({
-  open,
+  tab,
+  onTab,
   profile,
   salary,
   onChange,
   onClose,
 }: {
-  open: boolean;
+  /** The page to show, or null when closed */
+  tab: DetailsTab | null;
+  onTab: (t: DetailsTab) => void;
   profile: Profile;
   salary: SalaryBreakdown;
   onChange: (p: Profile) => void;
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const [tab, setTab] = useState<"parts" | "scan">("parts");
+  const open = tab !== null;
   const employee = profile.mode === "employee";
 
   useEffect(() => {
@@ -64,16 +70,34 @@ export function DetailsSheet({
         <div className="mt-2">
           <Choice
             label="How to enter pay"
-            value={tab}
-            onChange={setTab}
+            value={tab ?? "parts"}
+            onChange={onTab}
             options={[
-              { id: "parts", text: "Type it in" },
-              { id: "scan", text: "Read my payslip" },
+              { id: "parts", text: "My pay" },
+              { id: "extras", text: "Other income" },
+              { id: "scan", text: "Read payslip" },
             ]}
           />
         </div>
 
-        {tab === "parts" ? (
+        {tab === "extras" ? (
+          <div className="mt-6">
+            {EXTRA_FIELDS.filter((f) => employee || !("only" in f)).map((f) => (
+              <div key={f.key} className="flex items-center justify-between gap-6 border-b border-line py-4">
+                <label htmlFor={`extra-${f.key}`} className="leading-snug">
+                  {f.name}, {f.per}
+                  <span className="block text-[0.95rem] text-soft">{f.note}</span>
+                </label>
+                <MoneyInput
+                  id={`extra-${f.key}`}
+                  value={profile.extras[f.key]}
+                  onChange={(v) => onChange({ ...profile, extras: { ...profile.extras, [f.key]: v } })}
+                  className="w-32 shrink-0 border-b border-mute py-1 text-right text-xl font-medium focus:border-ink"
+                />
+              </div>
+            ))}
+          </div>
+        ) : tab !== "scan" ? (
           <>
             <div className="mt-6">
               {PARTS.filter((p) => employee || p.key === "basic").map((p) => (
