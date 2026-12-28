@@ -138,8 +138,48 @@ for (const lang of ["en", "si", "ta"])
       await context.close();
     }]);
 
+// Adding costs on the first page, then the whole plan: a loan that floats later, another income, and what was kept
+for (const lang of ["en", "si", "ta"])
+  for (const size of [SMALL, PHONE, DESK])
+    jobs.push([`plan ${lang} ${size.join("x")}`, async (name) => {
+      const { page, context, fault } = await open({ lang, size, hash: pay(400000) }, name);
+      const narrow = async (what, where) => {
+        await settle(page);
+        const wide = await page.evaluate((w) => { const e = document.querySelector(w); return e.scrollWidth - e.clientWidth; }, where);
+        if (wide > 1) fault(`${what} scrolls ${wide}px sideways`);
+        const odd = await page.evaluate((w) => document.querySelector(w).innerText.match(/.{0,30}(undefined|NaN|Infinity|\[object).{0,20}/)?.[0], where);
+        if (odd) fault(`${what} says "${odd}"`);
+        await axe(page, (f) => fault(`${what}: ${f}`));
+      };
+      await page.locator(".controls .pill").first().click();
+      await narrow("adding", ".panel");
+      await page.locator('.cost-tile[data-kind="house"]').click();
+      await page.locator('.editor [role="group"] button').nth(1).click();
+      await page.locator('.editor [role="group"]').nth(1).locator("button").nth(1).click();
+      await narrow("a loan", ".panel");
+      await page.locator(".editor .pill").first().click();
+      await page.locator('.cost-tile[data-kind="lease"]').click();
+      await page.locator(".editor input[inputmode]").first().fill("65000");
+      await page.locator(".editor .ghost-pill").first().click();
+      await page.locator(".editor").waitFor({ state: "detached" });
+      await page.locator(".controls .pill").nth(1).click();
+      await page.locator('.cost-tile[data-source="rentMonthly"]').click();
+      await page.keyboard.type("80000");
+      await page.locator(".plan-steps button").nth(3).click();
+      await narrow("the plan", "dialog[open]");
+      await page.keyboard.press("Escape");
+      await page.waitForSelector("dialog[open]", { state: "detached" });
+      const kept = await page.evaluate(() => ({ costs: JSON.parse(localStorage.getItem("costs")), plan: JSON.parse(localStorage.getItem("plan")), pay: localStorage.getItem("pay") }));
+      const house = kept.costs.find((c) => c.kind === "house");
+      if (!house?.loan?.then || !(house.value > 1000)) fault("the housing loan was not kept");
+      if (kept.costs.find((c) => c.kind === "lease")?.value !== 65000) fault("the lease was not kept");
+      if (kept.costs.some((c) => c.kind === "home")) fault("example rent stayed next to a housing loan");
+      if (kept.plan?.years !== 20) fault("the plan was not kept");
+      await context.close();
+    }]);
+
 jobs.push(["broken storage", async (name) => {
-  const { page, context, fault } = await open({ store: { pay: "%%%&basic=abc&year=9999", costs: '[{"id":1},null,{"id":"x","kind":"home","value":1e99,"vat":7}]', colours: "none", lang: "xx", visitor: "-3" } }, name);
+  const { page, context, fault } = await open({ store: { pay: "%%%&basic=abc&year=9999", costs: '[{"id":1},null,{"id":"x","kind":"home","value":1e99,"vat":7}]', plan: '{"years":7,"rate":"x"}', colours: "none", lang: "xx", visitor: "-3" } }, name);
   await settle(page);
   for (const f of await page.evaluate(look)) fault(f);
   await context.close();

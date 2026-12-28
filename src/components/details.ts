@@ -1,5 +1,6 @@
 import { formatNumber as n, formatShortPercent as pct } from "@/lib/formatters";
 import { upcomingDates } from "@/lib/dates";
+import { comparePaths, projectPlan, realOf, whereItWent } from "@/lib/future";
 import type { Dict } from "@/lib/i18n";
 import { findMoves, isRaise, raiseImpact, type MoveId } from "@/lib/moves";
 import { compareContracts, computeYear, grossOf, projectHorizon, salaryOf, scaleProfile, withGross, type Profile } from "@/lib/profile";
@@ -30,6 +31,9 @@ import {
   type PlaceId,
 } from "@/lib/world";
 import {
+  aheadOf,
+  costsOf,
+  livesAhead,
   EPF_RETURN,
   inOrder,
   offerOf,
@@ -253,6 +257,43 @@ export function detailOf(topic: string, stage: StageId, p: Profile, b: SalaryBre
       };
     }
 
+    case "plan": {
+      const v = d.plan;
+      const list = projectPlan(p, costsOf(t, b.netMonthly), t.plan, aheadOf(t));
+      const y = list[Number(id)];
+      if (!y) return null;
+      const real = realOf(y);
+      const big = (kind: DotKind, value: number, text: string): DetailRow => ({ kind, size: Math.max(0, value), text, show: rough(value, d) });
+      return {
+        title: today ? String(today.getFullYear() + y.year) : `+${y.year}`, kind: real.all < 0 ? "tax" : "keep", figure: (real.all < 0 ? "-" : "") + rough(Math.abs(real.all), d), unit: v.today, text: v.face(rough(Math.max(0, y.cash) + y.pot, d)),
+        sections: [
+          { title: l.madeOf, rows: rows(big("keep", real.cash, v.cash), big("epf", real.pot, v.pot)) },
+          ...(y.year ? [{ title: v.thatYear, rows: rows(big("ink", y.income, v.in), big("tax", y.tax, v.parts.tax), big("epf", y.epf, v.parts.epf), big("other", y.living, v.parts.living), big("vat", y.loans - y.interest, v.parts.loans), big("tax", y.interest, v.parts.interest)) }] : []),
+          ...(y.owed > 1 ? [{ title: v.owed, rows: [big("tax", y.owed, v.owed)] }] : []),
+        ],
+        links: [{ to: "paths" }, { to: "away" }, { to: "decade" }],
+      };
+    }
+
+    case "path": {
+      const v = d.plan;
+      const { years } = t.plan;
+      const way = comparePaths(p, costsOf(t, b.netMonthly), t.plan, aheadOf(t), years).find((k) => k.id === id);
+      if (!way) return null;
+      const went = whereItWent(way.list, years);
+      const real = realOf(way.end);
+      const big = (kind: DotKind, value: number, text: string): DetailRow => ({ kind, size: Math.max(0, value), text, show: rough(value, d) });
+      const deal = way.id === "job" ? "employee" : way.id;
+      return {
+        title: d.contract[deal], kind: real.all < 0 ? "tax" : "keep", figure: (real.all < 0 ? "-" : "") + rough(Math.abs(real.all), d), unit: v.after(years), text: v.way[way.id],
+        sections: [
+          { title: l.madeOf, rows: rows(big("keep", real.cash, v.cash), big("epf", real.pot, v.pot)) },
+          { title: v.goes(years), rows: rows(big("tax", went.tax, v.parts.tax), big("epf", went.epf, v.parts.epf), big("other", went.living, v.parts.living), big("vat", went.loans, v.parts.loans), big("tax", went.interest, v.parts.interest), big("keep", went.kept, v.parts.kept)) },
+        ],
+        links: [{ to: "contract" }, { to: "future" }, { to: "away" }],
+      };
+    }
+
     case "next": {
       const v = d.truths.next;
       const both = nextHundred(b, t.living, t.vatShare);
@@ -391,9 +432,28 @@ export function detailOf(topic: string, stage: StageId, p: Profile, b: SalaryBre
             }),
           });
         const score = stage === "best" ? rankPlaces(t.priority, t.level, home(b)).find((o) => o.id === c) : undefined;
+        const lives = stage === "away" ? livesAhead(p, costsOf(t, b.netMonthly), t) : [];
+        const [there, us] = [lives.find((o) => o.id === c), lives.find((o) => o.id === "LK")];
+        if (there && us) {
+          const v = d.plan;
+          const big = (value: number) => (value < 0 ? "-" : "") + rough(Math.abs(value), d);
+          sections.unshift(
+            { title: d.stage.away, rows: [{ kind: "keep", flag: c, text: d.place[c], size: Math.max(0, there.cash + there.pot), show: big(there.cash + there.pot) }, { kind: "ink", flag: "LK", text: d.place.LK, size: Math.max(0, us.cash + us.pot), show: big(us.cash + us.pot) }] },
+            { title: v.sent, note: v.sentNote, rows: [{ kind: "keep", flag: c, text: d.place[c], size: Math.max(0, there.sent), show: big(there.sent) }, { kind: "ink", flag: "LK", text: d.place.LK, size: Math.max(0, us.sent), show: big(us.sent) }] }
+          );
+        }
         if (score) sections.unshift({ title: l.points(n(score.total)), rows: [row("keep", score.points.pay, d.best.pay), row("epf", score.points.tax, d.best.tax), row("ink", score.points.prices, d.best.prices)] });
       }
       sections.push({ title: l.ranks, rows: ranks });
+      const life = stage === "away" ? livesAhead(p, costsOf(t, b.netMonthly), t).find((o) => o.id === c) : undefined;
+      if (life) {
+        const all = life.cash + life.pot;
+        return {
+          title: placeTitle(c, d), flag: c, kind: all < 0 ? "tax" : "keep", figure: (all < 0 ? "-" : "") + rough(Math.abs(all), d), unit: d.plan.after(t.plan.years), text: d.plan.awayNote(pct(t.level, 0)),
+          sections,
+          links: [...(taxed(c) ? [{ to: "offer" as const, patch: { place: c, offer: null } }] : []), { to: "versus", patch: { place: c, offer: null } }, { to: "best" }],
+        };
+      }
       return {
         title: placeTitle(c, d), flag: c, kind: VERDICT[first.verdict], figure: written(first.theirs, first.by), unit: first.title, text: first.says,
         sections,

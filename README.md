@@ -6,7 +6,13 @@ A map of your money in Sri Lanka: income tax, EPF and ETF, VAT in the things you
 
 It opens on a **river of your money**. A month of pay comes in at the top. Tax, EPF and each of your costs flow away from it, and what is left comes out at the end. A wider stream is more money.
 
-Tap a stream to change it. The river answers at once. **Add my costs** opens the whole list, where costs can be named, added and removed. Until then the costs are examples, and the page says so. Pay and costs are kept on the device and never sent anywhere.
+Tap a stream to change it. The river answers at once. **Add expenses** opens a board of pictures: leasing, vehicle, housing and personal loans, cards, rent, food, fuel and more, as many as needed. A loan can be worked out from what is still owed, the rate and the time left, with a fixed rate that turns into a floating one. Until they are changed the costs are examples, and the page says so.
+
+**My plan** puts every income, saving, loan and cost on one page and carries them 5, 10, 15 and 20 years forward, after tax, interest and rising prices. It then compares the same life in a job, on a contract, with foreign clients, and in other countries (`src/lib/future.ts`).
+
+What the plan assumes: Budget 2027 becomes law next year, tax steps stay where they are, EPF earns 9%, money short in a year is owed without interest, and pay abroad grows past prices as fast as it does here. Homes, vehicles and pensions abroad are not counted.
+
+Pay, costs and the plan are kept on the device and never sent anywhere.
 
 **PDF report** turns the same numbers and pictures into five A4 pages: the month, the tax, the next steps, the future and other countries. The pages show on screen first. The file is made on the device, in the language in use.
 
@@ -29,6 +35,7 @@ A short guide shows the gestures on the first visit. The hand button opens it ag
 | Your pay | Payday, bigger salaries, raises, job or contract, all your income |
 | Income tax | Tax bands, your year in days, Budget 2027 |
 | Savings | Retirement (assumes 9% a year from a zero balance. EPF paid 10.75% for 2025), ten years |
+| My future | Years ahead, which way of working, life in other countries |
 | Spending | Living costs, tax on shopping, buying from abroad, all your taxes |
 | Hidden truths | What reaches you of the next 100 your company spends, your pay under every tax law since 2018, tax that grows with no new law, EPF against prices, one pay or two, days of work behind a purchase |
 | Other countries | Side by side, world map, world ranking, groups, country by country, price history |
@@ -38,7 +45,7 @@ A short guide shows the gestures on the first visit. The hand button opens it ag
 
 ## Privacy and visitors
 
-Nobody's data is stored. Pay, costs, language and colours stay in the browser, and **About and privacy** has a button that erases them. There are no accounts, cookies, ads or trackers. The page carries a security policy (`src/lib/policy.ts`), so the browser blocks any address that is not on its short list.
+Nobody's data is stored. Pay, costs, the plan, language and colours stay in the browser, and **About and privacy** has a button that erases them. There are no accounts, cookies, ads or trackers. The page carries a security policy (`src/lib/policy.ts`), so the browser blocks any address that is not on its short list.
 
 Visitors are counted by [Abacus](https://github.com/JasonLovesDoggo/abacus), a free public counter. Each browser adds one, once, and sends nothing else. The count began with version 1.0.0. If the service is down, the number is not shown and everything else works. A number nobody touches for six months is deleted by the service. To use another counter, change `src/lib/visitors.ts`.
 

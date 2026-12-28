@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { Download, FileText, Share2 } from "lucide-react";
 import type { Report, ReportInput } from "./report";
 import { Screen } from "./Place";
+import { hasExamples } from "./stages";
 
 /** Makes the PDF, shows its pages, and hands it over to save or send. */
 export function ReportScreen({ input, onCosts, onClose }: { input: ReportInput; onCosts: () => void; onClose: () => void }) {
@@ -55,7 +56,7 @@ export function ReportScreen({ input, onCosts, onClose }: { input: ReportInput; 
                   <Share2 aria-hidden className="h-5 w-5" strokeWidth={1.75} /> {r.send}
                 </button>
               )}
-              {!asked.tuning.costs && (
+              {hasExamples(asked.tuning) && (
                 <button type="button" className="cursor-pointer text-left text-soft underline underline-offset-4" onClick={onCosts}>
                   {r.example}
                 </button>

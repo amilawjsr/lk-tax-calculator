@@ -2,6 +2,7 @@ import land from "@/data/globe.json";
 import { upcomingDates } from "@/lib/dates";
 import { formatCompactLKR, formatNumber as n, formatShortPercent as pct } from "@/lib/formatters";
 import { exampleCosts, sumCosts, vatOf, type Cost } from "@/lib/costs";
+import { comparePaths, DEFAULT_PLAN, liveAbroad, projectPlan, realOf, runsOut, type Ahead, type Life, type Plan, type PlanYear } from "@/lib/future";
 import type { Dict } from "@/lib/i18n";
 import { findMoves, isRaise, raiseImpact, type Move } from "@/lib/moves";
 import {
@@ -90,6 +91,7 @@ export type StageId = keyof Dict["stage"];
 export const ROOMS = {
   pay: ["payday", "ladder", "raise", "contract", "year"],
   tax: ["bands", "days", "budget"],
+  future: ["future", "paths", "away"],
   savings: ["pot", "decade"],
   spending: ["living", "shop", "import", "total"],
   hidden: ["next", "laws", "creep", "fund", "couple", "work"],
@@ -137,6 +139,10 @@ export interface Tuning {
   itemSize: number | null;
   /** Which part of life the two countries are compared on */
   side: SideId;
+  /** Money saved so far, and how far ahead to look */
+  plan: Plan;
+  /** Where life is compared. It starts from the countries people move to */
+  lifeGroup: GroupId;
 }
 
 /** What two countries are compared on, a few things at a time */
@@ -164,6 +170,8 @@ export const DEFAULT_TUNING: Tuning = {
   place: "LK",
   usState: usState(),
   offer: null,
+  plan: DEFAULT_PLAN,
+  lifeGroup: "popular",
 };
 
 /** Where an offer can come from: the chosen country, or a well-known one where we have no tax rules. */
@@ -182,7 +190,7 @@ export interface StageView {
   title: string;
   note?: string;
   legend?: Array<{ kind: DotKind; text: string }>;
-  controls?: Array<"mode" | "inflation" | "longPrices" | "group" | "taxGroup" | "measure" | "sort" | "rival" | "priority" | "level" | "place" | "offer" | "raise" | "living" | "extras" | "share" | "bill" | "item" | "itemPrice" | "itemSize" | "side" | "taxRival" | "costs" | "report" | "beside">;
+  controls?: Array<"mode" | "inflation" | "longPrices" | "group" | "taxGroup" | "lifeGroup" | "measure" | "sort" | "rival" | "priority" | "level" | "place" | "offer" | "raise" | "living" | "extras" | "share" | "bill" | "item" | "itemPrice" | "itemSize" | "side" | "taxRival" | "costs" | "plan" | "years" | "report" | "beside">;
   scene: (rect: Rect) => Scene;
   /** Dots stand for rupees, so their worth can be told */
   rupees?: boolean;
@@ -197,6 +205,22 @@ export interface StageView {
 
 export const EPF_RETURN = 0.09;
 export const POT_YEARS = 20;
+
+export const aheadOf = (t: Tuning): Ahead => ({ raise: t.raise, inflation: t.longPrices, epfReturn: EPF_RETURN });
+
+/** What the plan comes to, or the year the money runs out */
+export function planTitle(list: PlanYear[], years: number, today: Date | null, d: Dict): string {
+  const out = runsOut(list.slice(0, years + 1));
+  if (out !== null) return d.plan.runs(today ? String(today.getFullYear() + out) : `+${out}`);
+  return d.plan.have(years, rough(realOf(list[years]).all, d));
+}
+
+/** The same life in each country of the chosen group, and at home, best first */
+export function livesAhead(p: Profile, costs: Cost[], t: Tuning): Life[] {
+  const { years } = t.plan;
+  const mine = realOf(projectPlan(p, costs, t.plan, aheadOf(t), years)[years]);
+  return [{ id: "LK" as const, cash: mine.cash, pot: mine.pot, sent: mine.all }, ...taxedMembers(t.lifeGroup).map((c) => liveAbroad(c, t.level, p, costs, t.plan, aheadOf(t), years))].sort((x, y) => y.cash + y.pot - x.cash - x.pot);
+}
 
 /** Long-range figures are guesses, so they are shown as round ones. */
 export function rough(v: number, d: Dict): string {
@@ -338,6 +362,8 @@ export function wholeTax(id: PlaceId, b: SalaryBreakdown, t: Tuning) {
 }
 
 export const costsOf = (t: Tuning, net: number): Cost[] => t.costs ?? exampleCosts(net * t.living);
+/** Some costs are still ours and not the user's */
+export const hasExamples = (t: Tuning) => !t.costs || t.costs.some((c) => c.guess);
 export const costName = (c: Cost, d: Dict) => c.name ?? d.costs.kinds[c.kind];
 
 /** The other views work with the share of pay that is spent and the share of that with VAT, so both follow the costs. */
@@ -354,7 +380,10 @@ export function month(b: SalaryBreakdown, t: Tuning, d: Dict, most = 99): Month 
   const list = costsOf(t, b.netMonthly);
   const costs: Flow[] = list.map((c) => ({ ...flow(c.id, "cost", costName(c, d), c.value, vatOf(c) > 0.5 ? h.hides(n(vatOf(c))) : undefined), hidden: vatOf(c) }));
   if (costs.length > most) {
-    const rest = costs.splice(most - 1);
+    // The smallest are gathered. The rest keep their order
+    const shown = new Set([...costs].sort((x, y) => y.value - x.value).slice(0, most - 1));
+    const rest = costs.filter((c) => !shown.has(c));
+    costs.splice(0, costs.length, ...costs.filter((c) => shown.has(c)));
     costs.push({ ...flow("more", "cost", h.more(rest.length), rest.reduce((s, c) => s + c.value, 0)), hidden: rest.reduce((s, c) => s + (c.hidden ?? 0), 0) });
   }
   const left = b.netMonthly - sumCosts(list);
@@ -398,9 +427,9 @@ export function buildStage(
       const river = (r: Rect) => riverScene(r, month(b, t, d, Math.max(2, Math.floor((r.h * 0.72) / 23) - (r.w >= 600 ? 0 : 3))));
       return {
         title: left < -0.5 ? d.home.short(n(-left)) : d.home.title(n(left), n(b.grossMonthly)),
-        note: t.costs ? d.home.note : d.home.example,
+        note: !hasExamples(t) ? d.home.note : t.costs?.some((c) => !c.guess) ? d.home.some : d.home.example,
         legend: costsOf(t, b.netMonthly).some((c) => vatOf(c) > 0.5) ? [{ kind: "vat", text: d.home.hidden }] : undefined,
-        controls: ["costs", "report"],
+        controls: ["costs", "plan", "report"],
         tiles: (r) => river(r).tiles,
         scene: (r) => river(r).scene,
       };
@@ -837,6 +866,66 @@ export function buildStage(
             })),
             { every: 5 }
           ),
+      };
+    }
+
+    case "future": {
+      const list = projectPlan(p, costsOf(t, b.netMonthly), t.plan, aheadOf(t));
+      const { years } = t.plan;
+      const v = d.plan;
+      const label = (k: number) => (today ? String(today.getFullYear() + k) : `+${k}`);
+      return {
+        title: planTitle(list, years, today, d),
+        note: v.note,
+        legend: legend(["keep", v.cash], ["epf", v.pot], ["ghost", v.lost]),
+        controls: ["plan", "years"],
+        rupees: true,
+        scene: (r) =>
+          columnScene(
+            r,
+            list.slice(0, years + 1).map((y) => {
+              const real = realOf(y);
+              const cash = Math.max(0, y.cash);
+              return {
+                id: String(y.year),
+                t: `plan:${y.year}`,
+                label: label(y.year),
+                cap: y.year === years ? formatCompactLKR(Math.round(real.all)) : undefined,
+                segs: segs(["keep", Math.max(0, real.cash), v.cash], ["epf", real.pot, v.pot], ["ghost", cash + y.pot - (cash + y.pot) / y.prices, v.lost]),
+              };
+            }),
+            { every: years > 10 ? 5 : years > 5 ? 2 : 1 }
+          ),
+      };
+    }
+
+    case "paths": {
+      const { years } = t.plan;
+      const v = d.plan;
+      const ways = comparePaths(p, costsOf(t, b.netMonthly), t.plan, aheadOf(t), years).map((k) => ({ id: k.id, ...realOf(k.end) }));
+      const best = [...ways].sort((x, y) => y.all - x.all)[0];
+      const name = { job: d.contract.employee, local: d.contract.local, foreign: d.contract.foreign };
+      return {
+        title: best.id === "job" ? v.stay(years) : v.leave(name[best.id], rough(best.all - ways[0].all, d), years),
+        note: v.waysNote,
+        legend: legend(["keep", v.cash], ["epf", v.pot]),
+        controls: ["plan", "years"],
+        rupees: true,
+        scene: (r) => barScene(r, ways.map((k) => ({ id: k.id, t: `path:${k.id}`, label: name[k.id], cap: formatCompactLKR(Math.round(k.all)), segs: segs(["keep", Math.max(0, k.cash), v.cash], ["epf", k.pot, v.pot]) }))),
+      };
+    }
+
+    case "away": {
+      const lives = livesAhead(p, costsOf(t, b.netMonthly), t);
+      const v = d.plan;
+      const { years } = t.plan;
+      return {
+        title: lives[0].id === "LK" ? v.home(years) : v.away(d.place[lives[0].id], years),
+        note: v.awayNote(pct(t.level, 0)),
+        legend: legend(["keep", v.cash], ["epf", v.pot]),
+        controls: ["plan", "lifeGroup", "level"],
+        rupees: true,
+        scene: (r) => rankScene(r, lives.map((l) => ({ id: l.id, name: d.place[l.id], cap: formatCompactLKR(Math.round(l.cash + l.pot)), segs: segs(["keep", Math.max(0, l.cash), v.cash], ["epf", l.pot, v.pot]) })), "LK", 60),
       };
     }
 

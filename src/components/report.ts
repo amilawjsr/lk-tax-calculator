@@ -10,7 +10,7 @@ import type { PlaceId } from "@/lib/world";
 import { SITE_URL } from "@/lib/site";
 import { detailOf, type DetailRow } from "./details";
 import { riverAt, type DotKind, type Rect, type Scene, type Tile } from "./stage/scenes";
-import { buildStage, costsOf, roundTo3, stageIds, wholeTax, type StageId, type Tuning } from "./stages";
+import { buildStage, costsOf, hasExamples, roundTo3, wholeTax, type StageId, type Tuning } from "./stages";
 
 /** A page is drawn at the size of A4 on a screen, then sharpened for print */
 const [W, H, SHARP] = [794, 1123, 2.5];
@@ -80,7 +80,6 @@ export async function makeReport({ d, lang, profile, salary, tuning, today }: Re
   await Promise.allSettled([300, 400, 500, 600].map((w) => document.fonts.load(`${w} 16px ${family}`, `Aa0 ${d.home.earn}`)));
   await document.fonts.ready;
 
-  const ids = stageIds(profile, salary);
   const view = (id: StageId) => buildStage(id, profile, salary, tuning, today, d);
   const flags = new Map(await Promise.all(["LK" as PlaceId, ...flagged([view("taxes"), view("versus"), view("total")])].map(loadFlag)));
 
@@ -271,7 +270,7 @@ export async function makeReport({ d, lang, profile, salary, tuning, today }: Re
       write(r.page(at), W - SIDE, y + 14, { size: 12.5, color: INK.soft, align: "right" });
       y = next + 8;
     }
-    return tuning.costs ? y : wrap(r.example, SIDE, y + 4, WIDE, { size: 13, color: INK.soft });
+    return !hasExamples(tuning) ? y : wrap(r.example, SIDE, y + 4, WIDE, { size: 13, color: INK.soft });
   });
 
   page(r.pages[1], (y) => {
@@ -301,7 +300,7 @@ export async function makeReport({ d, lang, profile, salary, tuning, today }: Re
 
   page(r.pages[3], (y) => {
     y = section("decade", y, 355);
-    return section(ids.includes("pot") ? "pot" : "living", y + 16, 355);
+    return section("future", y + 16, 355);
   });
 
   page(r.pages[4], (y) => {

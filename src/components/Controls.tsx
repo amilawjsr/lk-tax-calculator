@@ -1,10 +1,11 @@
 "use client";
 
 import React, { useState } from "react";
-import { FileText, ChevronDown, Heart, Plus, X } from "lucide-react";
+import { FileText, ChevronDown, Heart, Plus, TrendingUp, X } from "lucide-react";
 import { formatNumber, formatShortPercent as pct } from "@/lib/formatters";
 import type { Dict } from "@/lib/i18n";
 import type { Profile } from "@/lib/profile";
+import { HORIZONS } from "@/lib/future";
 import { ITEM_IDS, ITEMS } from "@/lib/spending";
 import { SUPPORT_LINK } from "@/lib/support";
 import { country, MEASURES, taxedMembers } from "@/lib/world";
@@ -15,7 +16,7 @@ import { Choice, MoneyInput, Slider } from "./ui";
 const SLIDERS = ["inflation", "longPrices", "raise", "living", "level", "itemSize"];
 
 /** What can be changed on a view. Every change redraws the picture at once. */
-export function Controls({ d, id, list, tuning: t, profile, net, onTune, onProfile, onExtras, onCosts, onReport, link }: {
+export function Controls({ d, id, list, tuning: t, profile, net, onTune, onProfile, onExtras, onCosts, onPlan, onReport, link }: {
   d: Dict;
   id: StageId;
   list: NonNullable<StageView["controls"]>;
@@ -26,6 +27,7 @@ export function Controls({ d, id, list, tuning: t, profile, net, onTune, onProfi
   onProfile: (p: Profile) => void;
   onExtras: () => void;
   onCosts: () => void;
+  onPlan: () => void;
   onReport: () => void;
   link: () => string;
 }) {
@@ -41,6 +43,7 @@ export function Controls({ d, id, list, tuning: t, profile, net, onTune, onProfi
     level: () => <Slider label={d.world.level} min={50} max={300} step={10} value={t.level * 100} display={pct(t.level, 0)} onChange={(v) => onTune({ level: v / 100 })} />,
     group: () => <GroupPicker d={d} value={t.group} onChange={(group) => onTune({ group })} />,
     taxGroup: () => <GroupPicker d={d} only={taxGroups} value={taxGroup(t)} onChange={(group) => onTune({ group })} />,
+    lifeGroup: () => <GroupPicker d={d} only={taxGroups} value={t.lifeGroup} onChange={(lifeGroup) => onTune({ lifeGroup })} />,
     measure: () => <Pick label={d.world.by} value={t.measure} onChange={(measure) => onTune({ measure })} options={MEASURES.map((m) => ({ id: m, text: d.world.measures[m] }))} />,
     sort: () => <Choice label={d.world.sort} value={t.sort} onChange={(sort) => onTune({ sort })} options={(["regions", "peers"] as const).map((m) => ({ id: m, text: d.world.sorts[m] }))} />,
     side: () => <Choice label={d.versus.side} value={t.side} onChange={(side) => onTune({ side })} options={(Object.keys(SIDES) as SideId[]).map((m) => ({ id: m, text: d.versus.sides[m] }))} />,
@@ -71,6 +74,15 @@ export function Controls({ d, id, list, tuning: t, profile, net, onTune, onProfi
         <Plus className="h-5 w-5" strokeWidth={1.75} /> {d.costs.edit}
       </button>
     ),
+    plan: () => (
+      <button type="button" className="pill plan-pill" onClick={onPlan}>
+        <TrendingUp className="h-5 w-5" strokeWidth={1.75} /> {d.plan.open}
+      </button>
+    ),
+    years: () => (
+      <Choice label={d.plan.years} value={String(t.plan.years)} onChange={(y) => onTune({ plan: { ...t.plan, years: Number(y) as (typeof HORIZONS)[number] } })}
+        options={HORIZONS.map((h) => ({ id: String(h), text: d.plan.span(h) }))} />
+    ),
     report: () => (
       <button type="button" className="pill report-pill" onClick={onReport}>
         <FileText className="h-5 w-5" strokeWidth={1.75} /> {d.report.pill}
@@ -95,6 +107,7 @@ export function Controls({ d, id, list, tuning: t, profile, net, onTune, onProfi
     beside: t.beside && offerPlace(t) === "US",
     place: id !== "prices" && offerPlace(t) === "US",
     taxGroup: taxedMembers(taxGroup(t)).includes("US"),
+    lifeGroup: false,
   } as Partial<Record<(typeof list)[number], boolean>>;
   const states = list.find((c) => seen[c]);
   return (

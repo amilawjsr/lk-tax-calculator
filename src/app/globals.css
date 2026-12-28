@@ -861,6 +861,195 @@ body {
   gap: 0.9rem;
   padding-top: 1.1rem;
 }
+/* The money plan: the years ahead stay in sight while the lines are changed */
+.plan {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2rem;
+  width: 100%;
+  max-width: 72rem;
+  margin: 1rem auto 0;
+  padding: 0 0.75rem;
+}
+.plan > div > section + section {
+  margin-top: 2.25rem;
+}
+.plan > div > section > h3 {
+  margin-bottom: 0.6rem;
+  font-size: 1.2rem;
+  font-weight: 500;
+}
+.plan-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: clamp(6rem, 22dvh, 13rem);
+  margin-top: 1rem;
+}
+.plan-chart span {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: 100%;
+  transition: opacity 0.3s;
+}
+.plan-chart [data-off="true"] {
+  opacity: 0.28;
+}
+.plan-chart i {
+  transition: height 0.45s var(--ease-out-soft);
+}
+.plan-chart i:first-child {
+  border-radius: 4px 4px 0 0;
+}
+.plan-steps {
+  position: sticky;
+  z-index: 10;
+  top: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.4rem;
+  padding: 0.6rem 0;
+  background: var(--ground);
+}
+.plan-steps button {
+  min-height: 3.6rem;
+  padding: 0.35rem 0.1rem;
+  border: 1.5px solid var(--line);
+  border-radius: 1rem;
+  font-size: 0.88rem;
+  line-height: 1.25;
+  cursor: pointer;
+}
+.plan-steps button[aria-pressed="true"] {
+  border-color: var(--keep);
+}
+.plan-steps b {
+  display: block;
+  font-size: 1.1rem;
+}
+.plan-bar {
+  height: 0.6rem;
+  margin-top: 0.3rem;
+}
+.plan-bar i {
+  display: block;
+  min-width: 3px;
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.45s var(--ease-out-soft);
+}
+@media (max-width: 899px) {
+  /* Lets the four figures stick for as long as the page lasts */
+  .plan-top,
+  .plan-ahead {
+    display: contents;
+  }
+  .plan-ahead > *:not(.plan-steps) {
+    margin-top: 0;
+  }
+  .plan {
+    gap: 0.75rem;
+  }
+  .plan-lines,
+  .plan-ends {
+    margin-top: 1.25rem;
+  }
+}
+@media (min-width: 900px) {
+  .plan-top {
+    display: grid;
+    grid-template-columns: 5fr 6fr;
+    gap: 3.5rem;
+  }
+  .plan-ahead {
+    position: sticky;
+    top: 1.5rem;
+    align-self: start;
+  }
+  .plan-ends {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 3rem;
+  }
+  .plan > .plan-ends > section + section {
+    margin-top: 0;
+  }
+}
+
+/* All of the pay in one line, cut to size */
+.pay-bar {
+  display: flex;
+  gap: 2px;
+  height: 0.8rem;
+  margin-top: 0.35rem;
+  overflow: hidden;
+  border-radius: 999px;
+}
+.pay-bar i {
+  min-width: 2px;
+  flex-basis: 0;
+  transition: flex-grow 0.35s var(--ease-out-soft), opacity 0.3s;
+}
+.pay-bar:has([data-on="true"]) i:not([data-on="true"]) {
+  opacity: 0.45;
+}
+.adder {
+  gap: 0.9rem;
+}
+.cost-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(5.4rem, 1fr));
+  gap: 0.5rem;
+}
+.cost-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  width: 100%;
+  height: 100%;
+  min-height: 4.9rem;
+  padding: 0.6rem 0.3rem;
+  border: 1.5px solid var(--line);
+  border-radius: 1.1rem;
+  font-size: 0.88rem;
+  line-height: 1.15;
+  text-align: center;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  transition: border-color 0.2s, transform 0.2s;
+}
+@media (max-height: 600px) {
+  .controls:has(.range) .plan-pill {
+    display: none;
+  }
+}
+:lang(ta) .cost-tile {
+  font-size: 0.76rem;
+}
+:lang(ta) .controls [role="group"] {
+  column-gap: 0.6rem;
+  font-size: 0.93rem;
+}
+@media (max-width: 639px) {
+  /* The bar at the bottom has it too */
+  .controls .report-pill {
+    display: none;
+  }
+}
+.cost-tile:hover {
+  border-color: var(--ink);
+}
+.cost-tile:active {
+  transform: scale(0.95);
+}
+.cost-tile[data-mine="true"] {
+  border-color: color-mix(in srgb, var(--vat), var(--ink));
+}
+
 .tour-words {
   animation: arrive 0.45s var(--ease-out-soft) both;
 }
