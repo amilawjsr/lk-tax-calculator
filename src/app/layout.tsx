@@ -17,11 +17,11 @@ const tamil = Anek_Tamil({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.SITE_URL || "https://amilawjsr.github.io"),
+  metadataBase: new URL("https://amilawjsr.github.io"),
   twitter: { card: "summary_large_image" },
   title: "LK Tax: see where your salary goes",
   description:
-    "Sri Lanka income tax, EPF and ETF, drawn rupee by rupee. In English, Sinhala and Tamil. See what you keep, what a raise is really worth, what Budget 2027 changes, and what to do next.",
+    "A map of your money in Sri Lanka: income tax, EPF, VAT and import taxes, and how it all compares with 194 other countries. In English, Sinhala and Tamil.",
   keywords: [
     "Sri Lanka tax calculator",
     "APIT calculator Sri Lanka",
@@ -36,7 +36,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#062a1e",
+  themeColor: "#0b1b30",
 };
 
 // Runs before first paint, so a chosen theme or language never flashes

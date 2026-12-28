@@ -52,18 +52,20 @@ export function useToday(): Date | null {
   return day ? new Date(day) : null;
 }
 
-/** Must match the palettes in globals.css. Each trio is checked for colour-blind separation. */
+/** Must match the palettes in globals.css. Each set is checked for colour-blind separation. */
 export const THEMES = [
-  { id: "forest", name: "Forest", ground: "#062a1e", keep: "#a6f4c5", tax: "#ff7355", epf: "#ffd04a" },
-  { id: "cobalt", name: "Cobalt", ground: "#1b2acb", keep: "#8fe3ff", tax: "#ff6a5b", epf: "#ffd23f" },
-  { id: "lagoon", name: "Lagoon", ground: "#06212a", keep: "#3db2da", tax: "#ff5a66", epf: "#f2c230" },
-  { id: "plum", name: "Plum", ground: "#4a0f3a", keep: "#8ed8ff", tax: "#ff6b4a", epf: "#ffd35a" },
-  { id: "night", name: "Night", ground: "#101114", keep: "#7cc7ff", tax: "#ff6a5b", epf: "#ffd23f" },
-  { id: "ember", name: "Ember", ground: "#3a0f12", keep: "#9be0f5", tax: "#ff7a4d", epf: "#ffd66b" },
-  { id: "leaf", name: "Leaf", ground: "#ddefe0", keep: "#0b6fa0", tax: "#da3b2a", epf: "#c48a00" },
-  { id: "mist", name: "Mist", ground: "#e9f2f0", keep: "#0b7fa8", tax: "#e4432d", epf: "#d99a00" },
-  { id: "jasmine", name: "Jasmine", ground: "#fbf3d6", keep: "#14639e", tax: "#d9382b", epf: "#c48a00" },
-  { id: "clay", name: "Clay", ground: "#f6d9cc", keep: "#1d4ed8", tax: "#c81e3a", epf: "#b87400" },
+  { id: "harbour", name: "Harbour", ground: "#0b1b30", keep: "#5fd6b4", tax: "#ff7d68", vat: "#b8a0ff", epf: "#f6c750" },
+  { id: "paper", name: "Paper", ground: "#f6f8fb", keep: "#0a7f78", tax: "#d83a2b", vat: "#6b48d6", epf: "#c08400" },
+  { id: "forest", name: "Forest", ground: "#062a1e", keep: "#a6f4c5", tax: "#ff7355", vat: "#c3a5ff", epf: "#ffd04a" },
+  { id: "cobalt", name: "Cobalt", ground: "#1b2acb", keep: "#8fe3ff", tax: "#ff6a5b", vat: "#c9a6ff", epf: "#ffd23f" },
+  { id: "lagoon", name: "Lagoon", ground: "#06212a", keep: "#3db2da", tax: "#ff5a66", vat: "#906ef7", epf: "#f2c230" },
+  { id: "plum", name: "Plum", ground: "#4a0f3a", keep: "#8ed8ff", tax: "#ff6b4a", vat: "#b26ef7", epf: "#ffd35a" },
+  { id: "night", name: "Night", ground: "#101114", keep: "#7cc7ff", tax: "#ff6a5b", vat: "#925ff7", epf: "#ffd23f" },
+  { id: "ember", name: "Ember", ground: "#3a0f12", keep: "#9be0f5", tax: "#ff7a4d", vat: "#d3a6ff", epf: "#ffd66b" },
+  { id: "leaf", name: "Leaf", ground: "#ddefe0", keep: "#0b6fa0", tax: "#da3b2a", vat: "#7440c4", epf: "#c48a00" },
+  { id: "mist", name: "Mist", ground: "#e9f2f0", keep: "#0b7fa8", tax: "#e4432d", vat: "#7440c4", epf: "#d99a00" },
+  { id: "jasmine", name: "Jasmine", ground: "#fbf3d6", keep: "#14639e", tax: "#d9382b", vat: "#7216f3", epf: "#c48a00" },
+  { id: "clay", name: "Clay", ground: "#f6d9cc", keep: "#1d4ed8", tax: "#c81e3a", vat: "#8b3fa8", epf: "#b87400" },
 ] as const;
 
 export type ThemeId = (typeof THEMES)[number]["id"];
@@ -77,9 +79,9 @@ export function useTheme() {
     },
     () => {
       const chosen = document.documentElement.dataset.theme;
-      return THEMES.find((t) => t.id === chosen)?.id ?? "forest";
+      return THEMES.find((t) => t.id === chosen)?.id ?? "harbour";
     },
-    (): ThemeId => "forest"
+    (): ThemeId => "harbour"
   );
   const setTheme = useCallback((id: ThemeId) => {
     document.documentElement.dataset.theme = id;

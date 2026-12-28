@@ -4,7 +4,7 @@ import { DEFAULT_PROFILE, salaryOf, withGross } from "@/lib/profile";
 import { DICTS, type Lang } from "@/lib/i18n";
 import { detailOf } from "../../details";
 import { DEFAULT_TUNING, buildStage, stageIds } from "../../stages";
-import { apportion, clockScene, columnScene, flowScene, paydayScene, stairScene, taxFreedomDate, yearScene, type Scene } from "../scenes";
+import { apportion, columnScene, onBall, paydayScene, stairScene, taxFreedomDate, yearScene, type Scene } from "../scenes";
 
 const en = DICTS.en;
 const rect = { x: 0, y: 0, w: 800, h: 600 };
@@ -24,12 +24,6 @@ describe("pictures match the money", () => {
       expect(count(day, "keep") / day.dots.length).toBeCloseTo(b.takeHomeRatio, 2);
       // Every dot lands inside the picture, and tax leaves before your share does
       for (const dot of day.dots) if (dot.at === "spot") expect(dot.y).toBeGreaterThan(100);
-      const ring = clockScene(rect, b, en);
-      expect(count(ring, "tax") / ring.dots.length).toBeCloseTo(b.effectiveTaxRate, 2);
-
-      const flow = flowScene(rect, b, en);
-      expect(count(flow, "keep") / flow.dots.length).toBeCloseTo(b.netMonthly / b.totalCtcMonthly, 2);
-
       expect(yearScene(rect, b, en).dots).toHaveLength(365);
       expect(yearScene({ ...rect, w: 340 }, b, en).dots).toHaveLength(365);
 
@@ -44,6 +38,18 @@ describe("pictures match the money", () => {
     const s = columnScene(rect, [col("a", 100), col("b", 50)]);
     const left = s.dots.filter((d) => d.at === "spot" && d.x < 400).length;
     expect(left / s.dots.length).toBeCloseTo(2 / 3, 1);
+  });
+});
+
+describe("the globe", () => {
+  it("puts what it faces in the middle and the far side behind", () => {
+    const ball = { cx: 100, cy: 100, R: 50 };
+    const front = onBall(ball, 80, 12, { lon: 80, lat: 12 });
+    expect([front.x, front.y, front.z].map(Math.round)).toEqual([100, 100, 50]);
+    expect(onBall(ball, -100, -12, { lon: 80, lat: 12 }).z).toBeCloseTo(-50);
+    // East is to the right, north is up
+    expect(onBall(ball, 110, 12, { lon: 80, lat: 12 }).x).toBeGreaterThan(110);
+    expect(onBall(ball, 80, 50, { lon: 80, lat: 12 }).y).toBeLessThan(80);
   });
 });
 
@@ -69,8 +75,8 @@ describe("three languages", () => {
 
   for (const lang of Object.keys(DICTS) as Lang[]) {
     const d = DICTS[lang];
-    it(`says every stage in ${lang}, with one bold part`, () => {
-      for (const gross of [60_000, 160_000, 400_000, 2_000_000]) {
+    it.each([60_000, 160_000, 400_000, 2_000_000])(`says every stage in ${lang}, with one bold part, at %i`, (gross) => {
+      {
         for (const mode of ["employee", "foreign"] as const) {
           const p = { ...withGross(DEFAULT_PROFILE, gross), mode };
           const b = salaryOf(p);
@@ -85,6 +91,19 @@ describe("three languages", () => {
             expect(view.title, id).toMatch(script[lang]);
             // Every part that can be tapped has a card, with somewhere to go from it
             const drawn = view.scene(rect);
+            // The blueprint opens views, not cards
+            if (id === "home") {
+              for (const r of [rect, { x: 0, y: 0, w: 366, h: 520 }, { x: 0, y: 0, w: 296, h: 270 }, { x: 0, y: 0, w: 800, h: 190 }]) {
+                const tiles = view.tiles!(r);
+                expect(tiles.length).toBeGreaterThan(9);
+                for (const k of tiles) {
+                  expect([k.x >= -0.5, k.y >= -0.5, k.x + k.w <= r.w + 0.5, k.y + k.h <= r.h + 0.5, k.w > 60, k.h > 24], `${k.title} ${r.w}`).not.toContain(false);
+                  expect(stageIds(p, b)).toContain(k.to);
+                }
+                for (const [i, k] of tiles.entries()) for (const o of tiles.slice(i + 1)) expect(k.x + k.w <= o.x + 0.5 || o.x + o.w <= k.x + 0.5 || k.y + k.h <= o.y + 0.5 || o.y + o.h <= k.y + 0.5).toBe(true);
+              }
+              continue;
+            }
             const topics = new Set([...drawn.dots, ...drawn.hot, ...drawn.labels].flatMap((k) => k.t ?? []));
             expect(topics.size, `${id} can be tapped`).toBeGreaterThan(0);
             for (const topic of [...topics].slice(0, 40)) {

@@ -4,6 +4,7 @@ import type { Dict } from "@/lib/i18n";
 import { findMoves, raiseImpact, type MoveId } from "@/lib/moves";
 import { compareContracts, computeYear, grossOf, projectHorizon, salaryOf, scaleProfile, withGross, type Profile } from "@/lib/profile";
 import type { SalaryBreakdown } from "@/lib/tax-engine";
+import { CHARGES, insidePrice, ITEMS, landed, REVENUE, VAT, type ChargeId, type RevenueId } from "@/lib/spending";
 import {
   against,
   atTheBank,
@@ -17,6 +18,8 @@ import {
   samePay,
   taxed,
   typicalPay,
+  MEASURES,
+  STATE,
   WORLD,
   type GroupId,
   type Measure,
@@ -34,7 +37,11 @@ import {
   rival,
   rough,
   taxGroups,
+  MARKS,
+  priceOf,
+  sizeOf,
   VERDICT,
+  wholeTax,
   written,
   type StageId,
   type Tuning,
@@ -130,17 +137,17 @@ export function detailOf(topic: string, stage: StageId, p: Profile, b: SalaryBre
           figure: n(id === "epf" ? b.employeeEpfMonthly : b.totalEmployerContributionsMonthly),
           text: id === "epf" ? l.epfText : l.bossText,
           sections: [{ title: l.saved(n(b.totalRetirementSavingsMonthly)), rows: savings }, spans(b.totalRetirementSavingsMonthly, "epf")],
-          links: [...(b.totalRetirementSavingsMonthly > 0 && p.mode === "employee" ? [{ to: "pot" as const }] : []), { to: "contract" }, { to: "map" }],
+          links: [...(b.totalRetirementSavingsMonthly > 0 && p.mode === "employee" ? [{ to: "pot" as const }] : []), { to: "contract" }, { to: "decade" }],
         };
       if (id === "other")
         return {
           title: w.deductions, kind: "other", figure: n(b.otherDeductionsMonthly), unit: l.month, text: l.otherText,
-          sections: [spans(b.otherDeductionsMonthly, "other")], links: [{ to: "map" }, { to: "living" }],
+          sections: [spans(b.otherDeductionsMonthly, "other")], links: [{ to: "payday" }, { to: "living" }],
         };
       return {
         title: w.keep, kind: "keep", figure: n(b.netMonthly), unit: l.month, text: l.keepText(share(b.netMonthly)),
         sections: [{ title: l.goes, rows: payRows(b, true) }, spans(b.netMonthly, "keep")],
-        links: [{ to: "living" }, { to: "decade" }, { to: "moves" }, { to: "worth" }],
+        links: [{ to: "total" }, { to: "living" }, { to: "decade" }, { to: "worth" }],
       };
     }
 
@@ -155,7 +162,7 @@ export function detailOf(topic: string, stage: StageId, p: Profile, b: SalaryBre
           { title: l.part, rows: rows(row("tax", s.monthlyTax, w.tax), row("keep", amount - s.monthlyTax, w.notTax)) },
           { title: l.steps, rows: bandRows(b, true).filter((r) => r.t !== topic) },
         ],
-        links: [{ to: "next" }, { to: "budget" }, { to: "ladder" }],
+        links: [{ to: "raise" }, { to: "budget" }, { to: "ladder" }],
       };
     }
 
@@ -246,7 +253,7 @@ export function detailOf(topic: string, stage: StageId, p: Profile, b: SalaryBre
         title: mine ? d.living.save : d.living.living, kind: mine ? "keep" : "ink", figure: n(mine ? left : spent), unit: l.month,
         text: mine ? l.savedText((left / Math.max(1, spent)).toFixed(1)) : l.spentText(pct(t.living, 0)),
         sections: [{ title: l.inHand, rows: rows(row("ink", spent, d.living.living, mine ? "living:spent" : undefined), row("keep", left, d.living.save, mine ? undefined : "living:saved")) }, spans(mine ? left : spent, mine ? "keep" : "ink")],
-        links: [{ to: "decade" }, { to: "moves" }, { to: "prices", patch: { place: "LK" } }],
+        links: [{ to: "shop" }, { to: "total" }, { to: "decade" }, { to: "prices", patch: { place: "LK" } }],
       };
     }
 
@@ -258,7 +265,7 @@ export function detailOf(topic: string, stage: StageId, p: Profile, b: SalaryBre
       const own = c === "LK";
       const region = WORLD.places[c].region as GroupId;
       const group = members(region).length > 1 ? region : null;
-      const ranks = (["income", "prices", "tax"] as Measure[]).flatMap((m) => {
+      const ranks = MEASURES.flatMap((m) => {
         const list = inOrder(m, b);
         const at = list.findIndex((o) => o.id === c);
         return at < 0 ? [] : [{ text: d.world.measures[m], show: d.crowd.spot(at + 1, list.length), kind: (own ? "ink" : VERDICT[against(list[at].v, measure("LK", m, b)!, m)]) as DotKind }];
@@ -339,7 +346,7 @@ export function detailOf(topic: string, stage: StageId, p: Profile, b: SalaryBre
           ] },
           ...(q.id === "ahead" ? [] : [{ title: l.near(d.place[other]), rows: near.slice(Math.max(0, at - 2), at + 3).filter((o) => o.id !== other).map((o) => flagRow(o.id, q.by, "other")) }]),
         ],
-        links: [{ to: "crowd", patch: { measure: q.by } }, { to: "globe", patch: { measure: q.by } }, ...(q.by === "prices" ? [{ to: "prices" as const, patch: { place: other } }] : [])],
+        links: [{ to: "crowd", patch: { measure: q.by } }, { to: "globe", patch: { measure: q.by } }, ...(q.by === "vat" ? [{ to: "shop" as const }] : q.by === "duty" ? [{ to: "import" as const }] : q.by === "health" || q.by === "school" ? [{ to: "verdict" as const }] : []), ...(q.by === "prices" ? [{ to: "prices" as const, patch: { place: other } }] : [])],
       };
     }
 
@@ -390,6 +397,100 @@ export function detailOf(topic: string, stage: StageId, p: Profile, b: SalaryBre
       };
     }
 
+    case "bill": {
+      const c = id as PlaceId;
+      const rate = STATE[c]?.vat;
+      if (rate === undefined) return null;
+      const goods = t.bill * (1 - insidePrice(VAT));
+      const tax = (goods * rate) / 100;
+      const near = inOrder("vat", b);
+      return {
+        title: d.shop.there(d.place[c]), flag: c, kind: "vat", figure: n(tax), unit: d.shop.vat, text: d.shop.text(d.place[c], pct(rate / 100)),
+        sections: [
+          { title: d.shop.inside, rows: [row("ink", goods, d.shop.goods), row("vat", tax, d.shop.vat)] },
+          ...(c === "LK"
+            ? [
+                { title: d.shop.free, rows: d.shop.freeList.map((text) => ({ kind: "keep" as DotKind, text, show: "0%" })) },
+                { title: d.shop.also, note: d.shop.alsoNote, rows: [] },
+              ]
+            : [{ title: d.world.measures.vat, rows: [flagRow(c, "vat", "vat"), flagRow("LK", "vat", "ink")] }]),
+          { title: d.crowd.spot(near.findIndex((o) => o.id === c) + 1, near.length), note: d.globe.notes.vat, rows: [] },
+        ],
+        links: [{ to: "total" }, { to: "crowd", patch: { measure: "vat" } }, { to: "import" }, { to: "living" }],
+      };
+    }
+
+    case "charge": {
+      const w2 = d.imports;
+      const x = landed(t.item, priceOf(t), sizeOf(t));
+      const v = id === "price" ? x.price : id === "total" ? x.total : x.charges[id as ChargeId];
+      if (!v) return null;
+      const all = CHARGES.filter((c) => x.charges[c] > 0.5);
+      const whole = id === "price" || id === "total";
+      const other = rival(t);
+      const duty = [other, "LK" as PlaceId].filter((c) => measure(c, "duty", b) !== null);
+      return {
+        title: id === "price" ? w2.price : id === "total" ? w2.total : w2.charges[id as ChargeId],
+        kind: whole ? "ink" : "vat", figure: n(v), unit: w2.items[t.item],
+        text: id === "price" ? w2.priceText : id === "total" ? w2.totalText(pct(x.tax / x.price)) : w2.about[id as ChargeId],
+        sections: [
+          { title: w2.stack, rows: [row("ink", x.price, w2.price, "charge:price"), ...all.map((c) => row("vat", x.charges[c], w2.charges[c], `charge:${c}`))] },
+          ...(duty.length > 1 ? [{ title: d.world.measures.duty, note: w2.dutyNote, rows: duty.map((c) => flagRow(c, "duty", c === "LK" ? "ink" : VERDICT[against(measure(c, "duty", b)!, measure("LK", "duty", b)!, "duty")])) }] : []),
+          { title: w2.source, note: w2.sourceText(ITEMS[t.item].code), rows: [] },
+        ],
+        links: [{ to: "shop" }, { to: "crowd", patch: { measure: "duty" } }, { to: "total" }],
+      };
+    }
+
+    case "whole": {
+      const c = id as PlaceId;
+      const o = wholeTax(c, b, t);
+      const show = (kind: DotKind, v: number, text: string): DetailRow => ({ kind, size: v, text, show: v.toFixed(1) });
+      return {
+        title: placeTitle(c, d), flag: c, kind: "tax", figure: o.taken.toFixed(1), unit: d.total.unit, text: d.total.text(o.tax.toFixed(1), o.vat.toFixed(1)),
+        sections: [
+          { title: d.total.goes, rows: [show("tax", o.tax, d.total.pay), show("vat", o.vat, d.total.shop), show("epf", o.social, d.world.social), show("keep", o.left, d.total.left)].filter((k) => k.size! > 0.05) },
+          { title: d.total.rough, note: d.total.roughText, rows: [] },
+        ],
+        links: [{ to: "shop" }, { to: "bands" }, { to: "taxes" }, { to: "verdict" }],
+      };
+    }
+
+    case "mark": {
+      const m = MARKS.find((k) => k.id === id);
+      if (!m) return null;
+      const v = d.verdict;
+      const k = v.marks[m.id];
+      const other = rival(t);
+      const pair = (by: Measure) => {
+        const there = measure(other, by, b);
+        return there === null ? [] : [{ title: d.world.measures[by], rows: [flagRow(other, by, VERDICT[against(there, measure("LK", by, b)!, by)]), flagRow("LK", by, "ink")] }];
+      };
+      const bits: Record<typeof m.id, { sections: Detail["sections"]; links: Detail["links"] }> = {
+        low: { sections: pair("tax"), links: [{ to: "bands" }, { to: "ladder" }] },
+        easy: { sections: [], links: [{ to: "dates" }, { to: "year" }] },
+        strong: { sections: [{ title: v.collected, rows: [{ kind: "other", text: "2021", show: String(REVENUE.before), size: REVENUE.before }, { kind: "keep", text: "2025", show: String(REVENUE.now), size: REVENUE.now }] }], links: [{ to: "state" }] },
+        hidden: { sections: pair("vat"), links: [{ to: "state" }, { to: "total" }, { to: "shop" }] },
+        steep: { sections: [{ title: l.steps, rows: bandRows(salaryOf(withGross(p, 500_000), "now")) }], links: [{ to: "ladder" }, { to: "budget" }] },
+        back: { sections: [...pair("health"), ...pair("school")], links: [{ to: "crowd", patch: { measure: "health" } }, { to: "state" }, { to: "versus", patch: { side: "state" } }] },
+      };
+      return { title: k.title, kind: m.good ? "keep" : "tax", figure: k.figure, unit: k.unit, text: k.text, ...bits[m.id] };
+    }
+
+    case "revenue": {
+      const v = d.state;
+      const part = id === "all" ? REVENUE.now : REVENUE.parts[id as RevenueId];
+      return {
+        title: id === "all" ? v.all : v.parts[id as RevenueId], kind: id === "income" ? "tax" : id === "all" ? "ink" : id === "rest" ? "other" : "vat",
+        figure: part.toFixed(1), unit: v.unit, text: v.about[id as RevenueId | "all"],
+        sections: [
+          { title: v.byPart, rows: (Object.keys(REVENUE.parts) as RevenueId[]).map((k) => ({ kind: (k === "income" ? "tax" : k === "rest" ? "other" : "vat") as DotKind, text: v.parts[k], show: REVENUE.parts[k].toFixed(1), size: REVENUE.parts[k], t: k === id ? undefined : `revenue:${k}` })) },
+          { title: v.source, note: v.sourceText, rows: [] },
+        ],
+        links: [{ to: "verdict" }, { to: "shop" }, { to: "import" }, { to: "bands" }],
+      };
+    }
+
     case "source": {
       const y = computeYear(p);
       const s = y.sources.find((k) => k.source === id);
@@ -436,7 +537,7 @@ const MOVE_LINKS: Partial<Record<MoveId, StageId[]>> = {
   rates: ["raise", "decade"],
   budget: ["budget", "decade"],
   bonus: ["budget", "year"],
-  basic: ["pot", "map"],
-  epf: ["contract", "map"],
+  basic: ["pot", "contract"],
+  epf: ["contract", "pot"],
   cap: ["contract", "year"],
 };

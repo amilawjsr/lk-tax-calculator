@@ -2,13 +2,15 @@ import { formatNumber, formatShortPercent } from "@/lib/formatters";
 import type { Dict } from "@/lib/i18n";
 import type { SalaryBreakdown } from "@/lib/tax-engine";
 import type { GroupId, PlaceId } from "@/lib/world";
+import type { StageId } from "../stages";
 
 /** What a dot is. The canvas maps each to a theme colour. */
-export type DotKind = "tax" | "epf" | "other" | "keep" | "boss" | "ink" | "ghost";
+export type DotKind = "tax" | "vat" | "epf" | "other" | "keep" | "boss" | "ink" | "ghost";
 
 /**
  * Where a dot belongs. Most sit still. A `ring` dot rolls round a tube, and a
- * `stream` dot travels along its strand, so their place depends on time.
+ * `stream` dot travels along its strand, and a `globe` dot turns with the world,
+ * so their place depends on time.
  */
 export type DotTarget = {
   /** What a tap on this dot opens, such as `money:tax` or `country:VN`. Dots of one topic light up together */
@@ -25,7 +27,30 @@ export type DotTarget = {
       from?: { x: number; y: number };
     }
   | { at: "ring"; cx: number; cy: number; R: number; tube: number; a: number; b: number; r: number; kind: DotKind }
-  | { at: "stream"; strand: Strand; u: number; side: number; r: number; kind: DotKind });
+  | { at: "stream"; strand: Strand; u: number; side: number; r: number; kind: DotKind }
+  | { at: "globe"; ball: Ball; lon: number; lat: number; r: number; kind: DotKind });
+
+/** A ball of the world. A small one is only for show and keeps turning by itself */
+export interface Ball {
+  cx: number;
+  cy: number;
+  R: number;
+  small?: boolean;
+}
+
+/** Which way the world faces: the longitude and latitude at the front, in degrees. Shared by every globe. */
+export const facing = { lon: 80, lat: 12 };
+
+const RAD = Math.PI / 180;
+/** Where a point of the world stands on the screen. `z` is above zero on the side you can see. */
+export function onBall(b: Ball, lon: number, lat: number, f = facing, lift = 1): { x: number; y: number; z: number } {
+  const [a, p, q] = [(lon - f.lon) * RAD, lat * RAD, f.lat * RAD];
+  const x = Math.cos(p) * Math.sin(a);
+  const depth = Math.cos(p) * Math.cos(a);
+  const y = Math.sin(p) * Math.cos(q) - depth * Math.sin(q);
+  const z = Math.sin(p) * Math.sin(q) + depth * Math.cos(q);
+  return { x: b.cx + x * b.R * lift, y: b.cy - y * b.R * lift, z: z * b.R * lift };
+}
 
 export interface Strand {
   kind: DotKind;
@@ -81,6 +106,8 @@ export interface Scene {
   hot: Hot[];
   /** Ripples spread from here */
   pulse?: { x: number; y: number };
+  /** The world, where the picture is one. Dragging turns it */
+  globe?: Ball & { home: { lon: number; lat: number; name: string }; names: Partial<Record<string, string>> };
 }
 
 export interface Rect {
@@ -98,7 +125,7 @@ export interface Seg {
 
 const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 const DOTS = 900;
-const ORDER: DotKind[] = ["tax", "epf", "boss", "other", "ink", "ghost", "keep"];
+const ORDER: DotKind[] = ["tax", "vat", "epf", "boss", "other", "ink", "ghost", "keep"];
 
 /** Dots keep the same order in every scene, so each one travels instead of being swapped. */
 function scene(dots: DotTarget[], rest: Partial<Scene> = {}): Scene {
@@ -123,7 +150,11 @@ export function topicAt(s: Scene, x: number, y: number): string | null {
     if (!d.t) continue;
     let far: number;
     if (d.at === "spot") far = Math.hypot(d.x - x, d.y - y) - d.r;
-    else if (d.at === "ring") far = Math.max(0, Math.hypot(d.cx + Math.cos(d.a) * d.R - x, d.cy + Math.sin(d.a) * d.R - y) - d.tube);
+    else if (d.at === "globe") {
+      const q = onBall(d.ball, d.lon, d.lat);
+      if (q.z < 0) continue;
+      far = Math.hypot(q.x - x, q.y - y) - d.r;
+    } else if (d.at === "ring") far = Math.max(0, Math.hypot(d.cx + Math.cos(d.a) * d.R - x, d.cy + Math.sin(d.a) * d.R - y) - d.tube);
     else {
       if (strands.has(d.strand)) continue;
       strands.add(d.strand);
@@ -231,139 +262,6 @@ export function paydayScene(rect: Rect, b: SalaryBreakdown, d: Dict): Scene {
     x += widths[i] + gap;
   });
   return scene(dots, { labels, shapes, hot });
-}
-
-/* An eight-hour day as a clock face that starts at nine. */
-export function clockScene(rect: Rect, b: SalaryBreakdown, d: Dict): Scene {
-  const outer = Math.min(rect.w / 2 - 50, (rect.h - 74) / 2.14);
-  const tube = outer * 0.19;
-  const R = outer - tube;
-  const cx = rect.x + rect.w / 2;
-  const cy = rect.y + rect.h / 2;
-  const segs = paySegs(b, d);
-  const counts = apportion(segs.map((s) => s.value), DOTS);
-  const dots: DotTarget[] = [];
-  const labels: SceneLabel[] = [];
-  let done = 0;
-  segs.forEach((s, i) => {
-    for (let j = 0; j < counts[i]; j++, done++) {
-      dots.push({
-        at: "ring", cx, cy, R, tube,
-        a: -Math.PI / 2 + ((done + 0.5) / DOTS) * Math.PI * 2,
-        b: j * GOLDEN,
-        r: Math.max(1.6, outer * 0.0145),
-        kind: s.kind,
-        t: `money:${s.kind}`,
-      });
-    }
-  });
-  const ticks: string[] = [];
-  for (let hour = 0; hour < 8; hour++) {
-    const a = -Math.PI / 2 + (hour / 8) * Math.PI * 2;
-    const [c, q] = [Math.cos(a), Math.sin(a)];
-    ticks.push(`M${cx + c * outer * 1.08} ${cy + q * outer * 1.08}L${cx + c * (outer * 1.08 + 7)} ${cy + q * (outer * 1.08 + 7)}`);
-    if (hour % 2 === 0) {
-      labels.push({
-        id: `h${hour}`, x: cx + c * (outer * 1.08 + 12), y: cy + q * (outer * 1.08 + 22) - 11,
-        align: c > 0.5 ? "left" : c < -0.5 ? "right" : "center",
-        text: `${9 + hour}:00`, strong: true,
-      });
-    }
-  }
-  const hourly = (b.netMonthly * 12) / (52 * 40);
-  const digits = formatNumber(hourly).length;
-  labels.push({
-    id: "mid", t: "money:keep", x: cx, y: cy, big: true, n: hourly,
-    text: R - tube > 82 ? d.clock.hour : undefined,
-    size: Math.min(outer * 0.42, ((R - tube) * 1.62) / (digits * 0.56)),
-  });
-  return scene(dots, { labels, shapes: [{ d: ticks.join(""), kind: "ink", alpha: 0.7, stroke: true }] });
-}
-
-/* 2. The money map. Every strand keeps its colour from start to finish. */
-export function flowScene(rect: Rect, b: SalaryBreakdown, d: Dict): Scene {
-  const vertical = rect.w < 560;
-  const employee = b.totalEmployerContributionsMonthly > 0;
-  const strands = [
-    { kind: "keep" as const, value: b.netMonthly },
-    { kind: "other" as const, value: b.otherDeductionsMonthly },
-    { kind: "tax" as const, value: b.apitMonthly },
-    { kind: "epf" as const, value: b.employeeEpfMonthly },
-    { kind: "boss" as const, value: b.totalEmployerContributionsMonthly },
-  ].filter((s) => s.value > 0.5);
-  const total = strands.reduce((s, x) => s + x.value, 0);
-  const M = vertical ? rect.h : rect.w;
-  const C = vertical ? rect.w : rect.h;
-  const m0 = vertical ? rect.y : rect.x;
-  const c0 = vertical ? rect.x : rect.y;
-  const pad = vertical ? 46 : 118;
-  const ends = [m0 + pad, m0 + M * 0.42, m0 + M - (vertical ? 58 : 150)];
-  const gap = vertical ? 34 : 46;
-  const room = C - gap * Math.max(1, strands.length - 1) - (vertical ? 30 : 10);
-  const scale = (room * 0.92) / total;
-
-  // Each column stacks the strands in the same order with its own spacing
-  const column = (gapBefore: (k: DotKind, i: number) => number) => {
-    const gaps = strands.map((s, i) => (i ? gapBefore(s.kind, i) : 0));
-    const size = total * scale + gaps.reduce((a, g) => a + g, 0);
-    let at = c0 + (C - size) / 2;
-    return strands.map((s, i) => {
-      at += gaps[i];
-      const mid = at + (s.value * scale) / 2;
-      at += s.value * scale;
-      return mid;
-    });
-  };
-  const start = column(() => 0);
-  const middle = column((k) => (k === "boss" ? gap : 0));
-  const finish = column((k) => (k === "boss" ? 3 : gap));
-
-  const counts = apportion(strands.map((s) => s.value), DOTS);
-  const dots: DotTarget[] = [];
-  const shapes: Shape[] = [];
-  const labels: SceneLabel[] = [];
-  strands.forEach((s, i) => {
-    const strand: Strand = {
-      kind: s.kind,
-      main: ends,
-      cross: [start[i], middle[i], finish[i]],
-      width: s.value * scale,
-      vertical,
-    };
-    shapes.push({ d: ribbon(strand), kind: s.kind, alpha: 0.42, along: vertical ? [0, ends[0], 0, ends[2]] : [ends[0], 0, ends[2], 0] });
-    for (let j = 0; j < counts[i]; j++) {
-      dots.push({
-        at: "stream",
-        strand,
-        u: (j * 0.61803) % 1,
-        side: ((j * 0.7548) % 1) - 0.5,
-        r: vertical ? 1.9 : 2.5,
-        kind: s.kind,
-        t: `money:${s.kind}`,
-      });
-    }
-  });
-
-  const put = (id: string, m: number, c: number, value: string, text: string, t: string, kind?: DotKind): SceneLabel =>
-    vertical ? { id, t, x: c, y: m, value, text, kind } : { id, t, x: m, y: c - 24, value, text, kind, align: id === "start" ? "right" : "left" };
-  const mean = (list: number[]) => list.reduce((a, v) => a + v, 0) / list.length;
-  labels.push(
-    put("start", vertical ? m0 - 4 : ends[0] - 16, (Math.min(...start) + Math.max(...start)) / 2, formatNumber(total), employee ? d.word.companyPays : d.word.clientsPay, "money:gross")
-  );
-  const endAt = vertical ? ends[2] + 8 : ends[2] + 16;
-  const saved = strands.filter((s) => s.kind === "epf" || s.kind === "boss");
-  strands.forEach((s, i) => {
-    if (s.kind === "epf" || s.kind === "boss") return;
-    const name = { keep: d.word.account, tax: d.word.tax, other: d.word.deductions }[s.kind as "keep" | "tax" | "other"];
-    labels.push(put(s.kind, endAt, finish[i], formatNumber(s.value), name, `money:${s.kind}`, s.kind));
-  });
-  if (saved.length) {
-    labels.push(
-      put("saved", endAt, mean(saved.map((s) => finish[strands.indexOf(s)])), formatNumber(b.totalRetirementSavingsMonthly), d.word.retirement, "money:epf", "epf")
-    );
-  }
-  spread(labels.slice(1), vertical ? "x" : "y", vertical ? 78 : 50, vertical ? rect.x + 40 : rect.y, vertical ? rect.x + rect.w - 40 : rect.y + rect.h - 44);
-  return scene(dots, { labels, shapes });
 }
 
 /** Pushes labels apart along one axis until none touch, keeping their order. */
@@ -727,24 +625,6 @@ export function rankScene(rect: Rect, all: Row[], mine: PlaceId, capW: number, m
   return scene(dots, { labels, hot });
 }
 
-/** Whole units in a block, such as the next hundred rupees or the thirty days of a month. */
-export function blockScene(rect: Rect, kinds: DotKind[], perRow: number, centreFrom = 0): Scene {
-  const rows = Math.ceil(kinds.length / perRow);
-  const pitch = Math.min(rect.w / perRow, rect.h / rows);
-  const x0 = rect.x + (rect.w - pitch * perRow) / 2;
-  const y0 = rect.y + (rect.h - pitch * rows) / 2 + centreFrom;
-  return scene(
-    kinds.map((kind, i) => ({
-      at: "spot",
-      x: x0 + ((i % perRow) + 0.5) * pitch,
-      y: y0 + (Math.floor(i / perRow) + 0.5) * pitch,
-      r: pitch * 0.41,
-      kind,
-      t: `money:${kind}`,
-    }))
-  );
-}
-
 /* A month of living costs: each day is a flower of dots. */
 export function monthScene(rect: Rect, spent: number): Scene {
   const perRow = rect.w > rect.h * 1.05 ? 6 : 5;
@@ -901,39 +781,6 @@ export function wheelScene(rect: Rect, dates: WheelDate[]): Scene {
   return scene(dots, { labels });
 }
 
-/** The dots of the world map: columns, rows, and for each country a flat list of column, row, column, row */
-export interface WorldMap {
-  cols: number;
-  rows: number;
-  dots: Record<string, number[]>;
-}
-
-/** The world in dots. `mine` is drawn large and named, and every country with a figure opens with a tap. */
-export function mapScene(rect: Rect, map: WorldMap, places: Partial<Record<string, DotKind>>, mine: PlaceId, name: string): Scene {
-  const across = Math.min(rect.w / map.cols, (rect.h - 24) / map.rows);
-  // A tall screen has room to spare, so the rows open up a little
-  const down = Math.min((rect.h - 24) / map.rows, across * 1.3);
-  const left = rect.x + (rect.w - across * map.cols) / 2;
-  const top = rect.y + (rect.h - down * map.rows) / 2;
-  const dots: DotTarget[] = [];
-  const labels: SceneLabel[] = [];
-  let pulse: Scene["pulse"];
-  for (const [id, cells] of Object.entries(map.dots)) {
-    const kind = places[id];
-    for (let i = 0; i < cells.length; i += 2) {
-      const x = left + (cells[i] + 0.5) * across;
-      const y = top + (cells[i + 1] + 0.5) * down;
-      const own = id === mine;
-      dots.push({ at: "spot", x, y, r: own ? Math.max(across * 0.95, 5) : across * (kind ? 0.43 : 0.24), kind: kind ?? "ghost", t: kind && `country:${id}` });
-      if (own) {
-        labels.push({ id: "mine", x, y: y + Math.max(across, 5) + 3, text: name, strong: true, t: `country:${id}` });
-        pulse = { x, y };
-      }
-    }
-  }
-  return scene(dots, { labels, pulse });
-}
-
 /** A round flag in the crowd of all countries */
 export interface Face {
   id: PlaceId;
@@ -1046,4 +893,245 @@ export function duelScene(rect: Rect, duels: Duel[]): Scene {
     hot.push({ t: `ask:${q.id}`, x: rect.x, y: y0, w: rect.w, h: slot });
   });
   return scene(dots, { labels, hot, shapes: [{ d: `M${cx} ${top + head}V${top + head + slot * duels.length - 8}`, kind: "ghost", alpha: 0.25, stroke: true }] });
+}
+
+/** A block of the blueprint. It opens a view, zooming in from where it stands. */
+export interface Tile {
+  to: StageId;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Colour of the money in it. Doors to other rooms have none */
+  kind?: DotKind;
+  title: string;
+  figure?: string;
+  sub?: string;
+  /** Room kept free on the right for the small picture */
+  pad?: number;
+}
+
+export interface Plan {
+  earn: { title: string; value: number };
+  /** Where pay goes first. The one marked `on` flows on into `then` */
+  first: Array<{ to: StageId; kind: DotKind; title: string; value: number; sub?: string; on?: boolean }>;
+  then: Array<{ to: StageId; kind: DotKind; title: string; value: number; sub?: string }>;
+  doors: Array<{ to: StageId; title: string; sub: string; art: "world" | "move" | "marks" | "bubbles"; marks?: [number, number] }>;
+}
+
+/** Splits a length by weight, while no part falls below `least`. */
+function shareOut(weights: number[], length: number, least: number): number[] {
+  const sum = weights.reduce((a, b) => a + b, 0) || 1;
+  const min = Math.min(least, length / weights.length);
+  const extra = weights.map((w) => Math.max(0, (w / sum) * length - min));
+  const all = extra.reduce((a, b) => a + b, 0) || 1;
+  return extra.map((e) => min + (e / all) * (length - min * weights.length));
+}
+
+/**
+ * The blueprint: a month of money as a river running through blocks, with doors to
+ * everything else. Tall screens flow down, wide ones flow to the right.
+ */
+export function blueprint(rect: Rect, plan: Plan, land: Record<string, number[]>): { tiles: Tile[]; scene: Scene } {
+  const tall = rect.w < 520 || rect.w < rect.h * 1.15;
+  const gapC = tall ? 8 : Math.min(14, rect.h * 0.03);
+  // Along the flow: earn, stream, first, stream, then
+  const unit = tall ? Math.min(1.35, rect.h / 520) : rect.w / 1300;
+  const doorSpace = tall ? 184 * unit : Math.max(230, rect.w * 0.26);
+  const M = tall ? rect.h - doorSpace : rect.w - doorSpace - Math.max(20, rect.w * 0.03);
+  const C = tall ? rect.w : rect.h;
+  const parts = tall ? [0.2, 0.12, 0.27, 0.12, 0.29] : [0.2, 0.13, 0.24, 0.13, 0.3];
+  const at = parts.map((_, i) => parts.slice(0, i).reduce((a, b) => a + b, 0) * M * (tall ? 0.965 : 1));
+  const deep = parts.map((p) => p * M * (tall ? 0.965 : 1));
+  const tile = (m: number, md: number, c: number, cd: number): Rect =>
+    tall ? { x: rect.x + c, y: rect.y + m, w: cd, h: md } : { x: rect.x + m, y: rect.y + c, w: md, h: cd };
+  const money = (v: number) => formatNumber(v);
+
+  const tiles: Tile[] = [{ to: "payday", kind: "ink", title: plan.earn.title, figure: money(plan.earn.value), ...tile(at[0], deep[0], 0, C) }];
+  const column = (list: Array<{ value: number }>, least: number) => {
+    const size = shareOut(list.map((k) => k.value), C - gapC * (list.length - 1), least);
+    let c = 0;
+    return size.map((s) => {
+      const from = c;
+      c += s + gapC;
+      return { from, size: s, mid: from + s / 2 };
+    });
+  };
+  const one = column(plan.first, tall ? Math.min(96, C * 0.27) : C * 0.24);
+  const two = column(plan.then, tall ? Math.min(104, C * 0.29) : C * 0.25);
+  plan.first.forEach((k, i) => tiles.push({ to: k.to, kind: k.kind, title: k.title, figure: money(k.value), sub: k.sub, ...tile(at[2], deep[2], one[i].from, one[i].size) }));
+  plan.then.forEach((k, i) => tiles.push({ to: k.to, kind: k.kind, title: k.title, figure: money(k.value), sub: k.sub, ...tile(at[4], deep[4], two[i].from, two[i].size) }));
+
+  const strands: Strand[] = [];
+  const m0 = tall ? rect.y : rect.x;
+  const c0 = tall ? rect.x : rect.y;
+  const flow = (list: Array<{ kind: DotKind; value: number }>, ends: typeof one, from: { from: number; size: number }, a: number, z: number) => {
+    const sum = list.reduce((s, k) => s + k.value, 0) || 1;
+    const scale = Math.min((from.size * 0.8) / sum, ...list.map((k, i) => (k.value > 0 ? (ends[i].size * 0.86) / k.value : Infinity)));
+    let c = from.from + (from.size - sum * scale) / 2;
+    list.forEach((k, i) => {
+      const width = k.value * scale;
+      if (width > 0.4) strands.push({ kind: k.kind, main: [m0 + a, m0 + z, m0 + z + 0.01], cross: [c0 + c + width / 2, c0 + ends[i].mid, c0 + ends[i].mid], width: Math.max(2, width), vertical: tall });
+      c += width;
+    });
+  };
+  flow(plan.first, one, { from: 0, size: C }, at[0] + deep[0] + 3, at[2] - 3);
+  const on = plan.first.findIndex((k) => k.on);
+  if (on >= 0) flow(plan.then, two, one[on], at[2] + deep[2] + 3, at[4] - 3);
+
+  const dots: DotTarget[] = [];
+  const shapes: Shape[] = [];
+  const area = strands.map((s) => s.width * (s.main[2] - s.main[0]));
+  const counts = apportion(area, Math.min(620, Math.round(area.reduce((a, b) => a + b, 0) / 34)));
+  strands.forEach((strand, i) => {
+    shapes.push({ d: ribbon(strand), kind: strand.kind, alpha: 0.2 });
+    for (let j = 0; j < counts[i]; j++) {
+      dots.push({ at: "stream", strand, u: (j * 0.61803) % 1, side: ((j * 0.7548) % 1) - 0.5, r: tall ? 1.7 : 2.1, kind: strand.kind });
+    }
+  });
+
+  // Doors to the other rooms, each with a small picture of what is behind it
+  const cols = tall ? 2 : 1;
+  const rows = Math.ceil(plan.doors.length / cols);
+  const gapD = tall ? 8 : gapC;
+  const dw = ((tall ? rect.w : doorSpace) - gapD * (cols - 1)) / cols;
+  const dh = ((tall ? doorSpace : rect.h) - gapD * (rows - 1)) / rows;
+  const dx0 = tall ? rect.x : rect.x + rect.w - doorSpace;
+  const dy0 = tall ? rect.y + rect.h - doorSpace : rect.y;
+  plan.doors.forEach((k, i) => {
+    const x = dx0 + (i % cols) * (dw + gapD);
+    const y = dy0 + Math.floor(i / cols) * (dh + gapD);
+    const R = Math.min(dh * 0.36, dw * (tall ? 0.115 : 0.15));
+    tiles.push({ to: k.to, title: k.title, sub: k.sub, x, y, w: dw, h: dh, pad: R < 12 ? 0 : R * 2 + dh * 0.13 });
+    const [cx, cy] = [x + dw - R - dh * 0.13, y + dh / 2];
+    if (R < 12) return;
+    if (k.art === "world") {
+      const ball: Ball = { cx, cy, R, small: true };
+      for (const [id, spots] of Object.entries(land)) {
+        for (let j = 0; j < spots.length; j += id === "LK" ? 2 : 8) {
+          dots.push({ at: "globe", ball, lon: spots[j], lat: spots[j + 1], r: id === "LK" ? 3 : Math.max(0.9, R * 0.045), kind: id === "LK" ? "keep" : "other" });
+        }
+      }
+    } else if (k.art === "move") {
+      const strand: Strand = { kind: "keep", main: [cx - R, cx + R, cx + R + 0.01], cross: [cy + R * 0.55, cy - R * 0.55, cy - R * 0.55], width: 5, vertical: false };
+      for (let j = 0; j < 16; j++) dots.push({ at: "stream", strand, u: j / 16, side: 0, r: 1.8, kind: "ink" });
+      dots.push({ at: "spot", x: cx - R, y: cy + R * 0.55, r: R * 0.24, kind: "keep" }, { at: "spot", x: cx + R, y: cy - R * 0.55, r: R * 0.24, kind: "epf" });
+    } else if (k.art === "marks") {
+      const [good, bad] = k.marks ?? [0, 0];
+      const step = (R * 2) / Math.max(good, bad);
+      for (let j = 0; j < good; j++) dots.push({ at: "spot", x: cx - R + (j + 0.5) * step, y: cy - step * 0.5, r: step * 0.36, kind: "keep" });
+      for (let j = 0; j < bad; j++) dots.push({ at: "spot", x: cx - R + (j + 0.5) * step, y: cy + step * 0.5, r: step * 0.36, kind: "tax" });
+    } else {
+      [[-0.42, 0.1, 0.52], [0.5, -0.42, 0.36], [0.42, 0.52, 0.26]].forEach(([px, py, r], n) => {
+        const all = Math.max(14, Math.round((r * R * Math.PI * 2) / 4.2));
+        for (let j = 0; j < all; j++) dots.push({ at: "spot", x: cx + (px + Math.cos((j / all) * Math.PI * 2) * r) * R, y: cy + (py + Math.sin((j / all) * Math.PI * 2) * r) * R, r: 1.3, kind: (["keep", "epf", "ink"] as const)[n] });
+      });
+    }
+  });
+  return { tiles, scene: scene(dots, { shapes }) };
+}
+
+/** The world as a ball of dots you can turn. Every country with a figure opens with a tap. */
+export function globeScene(rect: Rect, land: Record<string, number[]>, places: Partial<Record<string, DotKind>>, mine: PlaceId, names: Partial<Record<string, string>>): Scene {
+  const ball: Ball = { cx: rect.x + rect.w / 2, cy: rect.y + rect.h / 2, R: Math.min(rect.w, rect.h) / 2 - 6 };
+  const r = Math.max(1.7, ball.R * 0.021);
+  const dots: DotTarget[] = [];
+  for (const [id, spots] of Object.entries(land)) {
+    const kind = places[id];
+    const own = id === mine;
+    for (let i = 0; i < spots.length; i += 2) {
+      dots.push({ at: "globe", ball, lon: spots[i], lat: spots[i + 1], r: own ? Math.max(6, r * 1.7) : kind ? (spots.length < 5 ? r * 1.25 : r) : r * 0.55, kind: kind ?? "ghost", t: kind && `country:${id}` });
+    }
+  }
+  const [lon, lat] = land[mine];
+  return scene(dots, { globe: { ...ball, home: { lon, lat, name: names[mine] ?? "" }, names } });
+}
+
+export interface Rung {
+  id: string;
+  name: string;
+  value: number;
+  kind: DotKind;
+  cap: string;
+  t: string;
+  /** Starts again from the left, for a start or a total */
+  whole?: Seg[];
+}
+
+/** Costs added one under another, each starting where the last one ended. */
+export function ladderScene(rect: Rect, rungs: Rung[], top: number): Scene {
+  const slot = Math.min(rect.h / rungs.length, 62);
+  const y0 = rect.y + (rect.h - slot * rungs.length) / 2;
+  const capW = Math.max(...rungs.map((k) => textWidth(k.cap))) + 14;
+  const nameW = Math.min(rect.w * 0.56, Math.max(...rungs.map((k) => textWidth(k.name))) + 24);
+  // Names go above the bars where there is height for them, which leaves the bars the full width
+  const over = slot >= 46;
+  const x0 = rect.x + (over ? 0 : nameW);
+  const barW = rect.w - capW - (over ? 0 : nameW);
+  const thick = Math.max(6, Math.min(over ? slot - 32 : slot * 0.6, 24));
+  const deep = Math.max(1, Math.round(thick / 7));
+  const pitch = thick / deep;
+  const dots: DotTarget[] = [];
+  const labels: SceneLabel[] = [];
+  const hot: Hot[] = [];
+  const shapes: Shape[] = [];
+  let run = 0;
+  rungs.forEach((k, i) => {
+    const y = y0 + i * slot;
+    const mid = over ? y + 25 + thick / 2 : y + slot / 2;
+    const segs = k.whole ?? [{ kind: k.kind, value: k.value, text: k.name }];
+    let v = k.whole ? 0 : run;
+    for (const s of segs) {
+      const from = x0 + (v / top) * barW;
+      const wide = (s.value / top) * barW;
+      const n = Math.max(1, Math.round(wide / pitch));
+      for (let c = 0; c < n * deep; c++) {
+        dots.push({ at: "spot", x: from + (Math.floor(c / deep) + 0.5) * Math.min(pitch, Math.max(wide / n, 2)), y: mid - thick / 2 + ((c % deep) + 0.5) * pitch, r: pitch * 0.41, kind: s.kind, t: k.t });
+      }
+      v += s.value;
+    }
+    const end = x0 + (v / top) * barW;
+    run = v;
+    if (i < rungs.length - 1) shapes.push({ d: `M${end} ${mid + thick / 2 + 2}V${mid + slot - thick / 2 - 2}`, kind: "ghost", alpha: 0.5, stroke: true });
+    labels.push({ id: `l${k.id}`, x: rect.x, y: over ? y : mid - 11, align: "left", text: k.name, t: k.t, strong: !!k.whole });
+    labels.push({ id: `c${k.id}`, x: end + 8, y: mid - 11, align: "left", text: k.cap, strong: true });
+    hot.push({ t: k.t, x: rect.x, y, w: rect.w, h: slot });
+  });
+  return scene(dots, { labels, hot, shapes });
+}
+
+export interface Mark {
+  id: string;
+  good: boolean;
+  title: string;
+  says: string;
+}
+
+/** A report card: a cluster of dots for each point, strong ones first. */
+export function marksScene(rect: Rect, marks: Mark[]): Scene {
+  const cols = rect.w > 620 ? 2 : 1;
+  const rows = Math.ceil(marks.length / cols);
+  const slot = Math.min(rect.h / rows, cols > 1 ? 150 : 104);
+  const wide = rect.w / cols;
+  const y0 = rect.y + (rect.h - slot * rows) / 2;
+  const R = Math.min(slot * 0.36, 34);
+  const dots: DotTarget[] = [];
+  const labels: SceneLabel[] = [];
+  const hot: Hot[] = [];
+  marks.forEach((k, i) => {
+    // Two columns put the strong points on the left and the weak ones on the right
+    const x = rect.x + Math.floor(i / rows) * wide;
+    const y = y0 + (i % rows) * slot;
+    const cy = y + slot / 2;
+    const n = 48;
+    for (let j = 0; j < n; j++) {
+      const rad = R * Math.sqrt((j + 0.5) / n);
+      dots.push({ at: "spot", x: x + R + Math.cos(j * GOLDEN) * rad, y: cy + Math.sin(j * GOLDEN) * rad, r: R * 0.115, kind: k.good ? "keep" : "tax", t: `mark:${k.id}` });
+    }
+    const roomy = slot >= 50;
+    labels.push({ id: k.id, x: x + R * 2 + 16, y: roomy ? cy - 23 : cy - 11, align: "left", text: k.title, strong: true, t: `mark:${k.id}` });
+    if (roomy) labels.push({ id: `s${k.id}`, x: x + R * 2 + 16, y: cy + 1, align: "left", text: k.says });
+    hot.push({ t: `mark:${k.id}`, x, y, w: wide, h: slot });
+  });
+  return scene(dots, { labels, hot });
 }

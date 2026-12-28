@@ -1,60 +1,40 @@
 # LK Tax
 
-See where a Sri Lankan salary goes, rupee by rupee: income tax (APIT), EPF, ETF, what a raise is really worth, what Budget 2027 would change, how Sri Lanka compares with 194 other countries, how 48 of them would tax the same pay, and what to do about it. Everything runs in the browser, in English, Sinhala and Tamil.
+A map of your money in Sri Lanka: income tax, EPF and ETF, VAT in the things you buy, taxes on what you bring in from abroad, and what is left. Every part compares with other countries: 194 for income and prices, 48 for full tax rules. Everything runs in the browser, in English, Sinhala and Tamil.
 
-## How it works
+## Getting around
 
-One screen at a time, with no page scroll. **Tap any part of a picture to open it.** A card shows the figure, what it is made of, and how it compares. Rows with an arrow open further cards, and every card ends with stages that carry on from there. To turn the page, use the round arrows, swipe, press the arrow keys, or flick the wheel. The six chapters at the top and the grid button jump to any stage. **What does this show?** explains each picture in a sentence or two. With a mouse, hovering shows the main figure first.
+It opens on a **map of your money**. Each block is one part of your month, with its own figure. Tap a block to go inside.
 
-**Play my story** on the first screen runs through every stage by itself. A tap stops it.
-
-The language follows the browser at first, and one tap at the top changes it. Budget 2027 rules are under Pay details.
-
-You can edit both ends of the dock: type what you earn, or type what you want to keep. All stages share one canvas, and the same dots fly from one picture to the next.
-
-| Stage | Question it answers |
+| To do this | Do this |
 | --- | --- |
-| Payday | How much of my pay is mine? A month of pay pours into tax, EPF and yours |
-| Money map | Where does every rupee the company spends end up? |
-| Tax bands | Why is my top rate not my real rate? The area of the steps is the tax |
-| Your work day | Until what time each day do I work for tax? |
-| Your year in days | How long do I work for tax? |
-| Your next 100 | What happens to the next rupees I earn? |
-| Bigger salaries | How does tax grow as pay grows? |
-| Raises | What is a raise worth after tax and inflation? |
-| Job or contract | What does the same money become under each contract? |
-| Budget 2027 | What would the proposal give me? |
-| Ten years | Will my pay buy more or less? |
-| Retirement | What could EPF and ETF grow to? Assumes 9% a year from a zero balance |
-| Living costs | When in the month is my life paid for? |
-| World map | Which countries do better than Sri Lanka on income, price rises or tax? |
-| Every country in order | Where does Sri Lanka stand among all of them? Each country is a flag, and those above the line do better |
-| Side by side | Sri Lanka and any one country, face to face, with each difference in words |
-| Groups | How does Sri Lanka compare with each part of the world, or with countries like it? |
-| Inside a group | Who does better and who does worse, one country at a time? |
-| Price history | What did 100 in 2020 become, and what will it be by 2031? |
-| Tax by country | How much would each country take from the same buying power? |
-| What pay buys | What does average pay there buy, in Sri Lankan rupees? Slide it up for a better-paid job |
-| Best country | Which country fits, by pay, tax and prices? Pick what matters most |
-| Check an offer | Is this offer better than my pay here, and what is the least to ask for? |
-| All your income | Bonus, rent, interest, freelance, foreign work, dividends, gains, reliefs, and what is left to pay |
-| What to do | Actions sized by yearly value, each a before and after run of the engine |
-| Tax dates | What is due next? |
+| Go deeper | Tap a block, then any part of the picture. A card explains it and leads on |
+| Zoom | Pinch, turn the wheel, or use the + and − buttons. Drag to move around. Zooming into a block of the map opens it |
+| Go back or forward | The arrows at the top, the browser's own buttons, or the phone's back gesture |
+| Go up | Zoom out, or press Escape. **Map** always returns to the start |
+| See the next view | Swipe, arrow keys, or **Next** |
+| Compare with a country | **Compare**, then a flag. It works from any view |
+| Find anything | **Find**, or `/`. Every view is listed as the question it answers |
+| Change your figures | Type or slide **Earn** or **Keep**, on any view. **My numbers** has the details |
+
+| Room | Views |
+| --- | --- |
+| Your pay | Payday, bigger salaries, raises, job or contract, all your income |
+| Income tax | Tax bands, your year in days, Budget 2027 |
+| Savings | Retirement (assumes 9% a year from a zero balance), ten years |
+| Spending | Living costs, tax on shopping, buying from abroad, all your taxes |
+| Other countries | Side by side, world map, world ranking, groups, country by country, price history |
+| Moving abroad | Tax by country, what pay buys, best country, check an offer |
+| The tax system | Is it a good system, where tax comes from |
+| What to do | Best steps by yearly value, tax dates |
 
 ## Hosting
 
-Every push to `main`, and a run once a day for fresh figures, publishes to GitHub Pages and to Cloudflare Workers. Cloudflare needs two repository secrets, and is skipped until both exist:
-
-| Secret | Where to find it |
-| --- | --- |
-| `CLOUDFLARE_API_TOKEN` | Cloudflare, My Profile, API Tokens, with the **Edit Cloudflare Workers** template |
-| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare, Workers & Pages, on the right |
-
-The address is `lk-tax.<your subdomain>.workers.dev`. For your own domain, add it to the Worker in Cloudflare and set the repository variable `SITE_URL` to it, so shared links show the right preview picture.
+Every push to `main`, and a run once a day for fresh figures, publishes to GitHub Pages.
 
 ## Donations
 
-Put a PayPal.me address or a PayPal donation link in `src/lib/support.ts`. A donate button then appears at the top on wide screens, on the last stage, and in the list of stages. While the link is empty, no button is shown.
+Put a PayPal.me address or a PayPal donation link in `src/lib/support.ts`. A donate button then appears at the top and on the tax dates view. While the link is empty, no button is shown.
 
 ## Rules used
 
@@ -73,6 +53,18 @@ Put a PayPal.me address or a PayPal donation link in `src/lib/support.ts`. A don
 | Solar relief | Up to LKR 600,000 a year |
 | Approved charities | The lower of LKR 75,000 and one third of taxable income |
 
+### VAT, imports and the state's money
+
+| Item | Rule or source |
+| --- | --- |
+| VAT | 18%, already inside prices. The share of living costs that carries VAT is unknown for any one person. It starts at half and can be changed |
+| Goods from abroad | Sri Lanka Customs, National Imports Tariff Guide 2026, updated 3 November 2026. New goods at the general rate, with duty, cess, port levy, excise, VAT and SSCL in the guide's own order |
+| Where tax comes from | Ministry of Finance figures as a share of the economy in 2025. The report does not split 1.4 of the 15.4 |
+| VAT, health, school and import duty in other countries | `src/data/state.json`: PwC Worldwide Tax Summaries for VAT (139 countries), World Bank for the rest, each at its latest year. US import duty is left out because it has changed too much since |
+| Is it a good system | Our own reading of those figures, three strong points and three weak ones |
+
+Other countries' figures for tax in shopping use the main VAT rate on the same share of spending.
+
 ### Other countries
 
 `src/lib/world/taxes.ts` has the 2026 rules for one employee with no children. Tests hold 24 of the countries to within 3 points of the OECD's published 2025 rates at three pay levels (Switzerland and Poland within 4, because a funded pension is counted here). Most of the others follow the PwC Worldwide Tax Summaries.
@@ -88,7 +80,7 @@ Groups are parts of the world, or peers of Sri Lanka: similar income (0.75 to 1.
 | Average pay | OECD Taxing Wages 2026 for its members |
 | Average pay in Vietnam, India, Pakistan, Bangladesh, Maldives, Thailand, Indonesia, Philippines, Cambodia, Nigeria, Egypt, Brazil, Cyprus, Romania | ILO average monthly earnings, 2024 or 2025. Household surveys count informal work, so office pay is often higher |
 | Average pay in China, Malaysia, South Africa, Kenya, Saudi Arabia | National statistics offices, 2025 or 2026. China covers urban non-private employers, South Africa formal jobs |
-| Map | Natural Earth, public domain, drawn as dots |
+| Map | Natural Earth, public domain, drawn as dots on a globe |
 | Flags | `country-flag-icons` |
 | Pay in Singapore and Hong Kong | Official medians, S$6,021 (2026, with employer CPF) and HK$21,200 (2025) a month |
 | Pay in Qatar | Official average, QAR 12,303 a month (Q4 2025) |
@@ -107,20 +99,21 @@ Groups are parts of the world, or peers of Sri Lanka: similar income (0.75 to 1.
 - **Foreign income under Budget 2027:** assumes the 15% ceiling continues.
 - **Withholding thresholds** compare the monthly average, not each payment.
 - **Capital gains:** a gain of LKR 50,000 or less is left out. Other exemptions, such as listed shares or a main home, are not modelled.
-- **Not modelled:** VAT and SSCL, stamp duty, non-resident tables, business losses, and valuing benefits in kind.
+- **Not modelled:** reduced VAT rates, SSCL inside local prices, fuel tax, stamp duty, non-resident tables, business losses, and valuing benefits in kind.
 
 ## Code
 
 - `src/lib/tax-regimes.ts` holds every rate. Change the law here.
 - `src/lib/tax-engine.ts` is the monthly salary engine.
 - `src/lib/profile.ts` covers the full year, planning and projections.
-- `src/lib/world/` holds the other countries' taxes (`taxes.ts`), the groups (`groups.ts`) and the comparisons. Names and regions are in `src/data/places.json`, the map in `src/data/map.json`.
+- `src/lib/world/` holds the other countries' taxes (`taxes.ts`), the groups (`groups.ts`) and the comparisons. Names and regions are in `src/data/places.json`, the land on the globe in `src/data/globe.json`.
+- `src/lib/spending.ts` holds VAT, import taxes and where the state's money comes from.
 - `src/lib/moves.ts` ranks the actions.
-- `src/components/stages.ts` picks the words and picture for each stage.
+- `src/components/stages.ts` picks the words and picture for each view, and `ROOMS` groups them.
 - `src/lib/i18n/` holds every word. `en.ts` sets the shape, so a line missing from `si.ts` or `ta.ts` fails the build.
 - `src/components/stage/` is the dot canvas and the layouts it moves between.
 - `src/components/Logo.tsx` and `src/app/icon.svg` are the logo: a coin cut by the tax steps. The app icons in `src/app` and `public` and the link preview use the same drawing.
-- `src/app/globals.css` and `THEMES` in `src/components/hooks.ts` hold the ten colour themes.
+- `src/app/globals.css` and `THEMES` in `src/components/hooks.ts` hold the twelve colour themes.
 
 ## Development
 
