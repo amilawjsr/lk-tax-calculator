@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ArrowLeft, ArrowRight, ArrowRightLeft, FileText, Map as MapIcon, Minus, Play, Plus, Pointer, Search, SlidersHorizontal, X } from "lucide-react";
 import { DEFAULT_PROFILE, grossForNet, grossOf, salaryOf, withGross, type Profile } from "@/lib/profile";
 import { decodeProfile, encodeProfile } from "@/lib/share";
-import type { PlaceId } from "@/lib/world";
+import { taxed, type PlaceId } from "@/lib/world";
 import { readCosts, sumCosts, type Cost } from "@/lib/costs";
 import { formatNumber } from "@/lib/formatters";
 import { Coach, Nudge } from "./Coach";
@@ -16,6 +16,7 @@ import { Find } from "./Find";
 import { useLang, useRect, useToday } from "./hooks";
 import { Label, Tip } from "./Labels";
 import { Logo } from "./Logo";
+import { Steps } from "./Steps";
 import { ReportScreen } from "./ReportScreen";
 import { CostsScreen, StreamEditor, StreamLabel, tellOf } from "./Money";
 import { Flag, PlaceList, Screen } from "./Place";
@@ -93,7 +94,6 @@ export function App() {
   const ready = rect && rect.w > 40 && rect.h > 40 && salary.grossMonthly > 0;
   const scene = useMemo(() => (ready ? stage.scene(rect) : null), [ready, stage, rect]);
   const tiles = ready && stage.tiles ? stage.tiles(rect) : [];
-  const bubbles = ready && stage.bubbles ? stage.bubbles(rect) : [];
   const faces = ready && stage.faces ? stage.faces(rect) : [];
   const topic = trail[trail.length - 1] ?? null;
   const tell = (name: string) => detailOf(name, id, profile, salary, tuning, today, d);
@@ -288,7 +288,6 @@ export function App() {
   const look = (name: string) => {
     if (name === "flow:more") return setScreen("costs");
     if (topic === name) return;
-    if (name.startsWith("move:")) tune({ picked: name.slice(5) });
     goTo(id, [name]);
   };
   const closeCards = () => (spot.n >= trail.length ? window.history.go(-trail.length) : goTo(id));
@@ -339,7 +338,7 @@ export function App() {
     const el = deck.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
-      if ((e.target as HTMLElement).closest(".card, .editor, .coach, dialog")) return;
+      if ((e.target as HTMLElement).closest(".card, .editor, .coach, .steps, dialog")) return;
       e.preventDefault();
       const w = wheel.current;
       if (e.timeStamp - w.last > 220) Object.assign(w, { spent: false, out: 0 });
@@ -462,8 +461,10 @@ export function App() {
   };
   /** Any country, from anywhere. Views that already show a second country stay where they are */
   const compare = (place: PlaceId) => {
-    tune({ place, offer: null });
+    const beside = !!stage.controls?.includes("beside") && taxed(place);
+    tune({ place, offer: null, ...(beside && { beside }) });
     setScreen(null);
+    if (beside) return;
     if (!stage.controls?.some((c) => c === "rival" || c === "taxRival" || c === "place")) goTo("versus");
   };
   const link = () => `${window.location.origin}${window.location.pathname}#${encodeProfile(profile)}`;
@@ -594,23 +595,7 @@ export function App() {
                   <Flag id={f.id} className="!block h-full w-full !rounded-full" />
                 </button>
               ))}
-              {bubbles.map((b) => {
-                const m = stage.moves?.find((k) => k.id === b.id);
-                if (!m) return null;
-                const on = stage.moves && (tuning.picked ?? stage.moves[0].id) === b.id;
-                return (
-                  <button
-                    key={b.id}
-                    type="button"
-                    aria-pressed={on}
-                    onClick={() => look(`move:${b.id}`)}
-                    className="stage-label pointer-events-auto absolute grid cursor-pointer place-items-center rounded-full text-center leading-[1.15] hover:bg-lift"
-                    style={{ left: b.x - b.r + 8, top: b.y - b.r + 8, width: b.r * 2 - 16, height: b.r * 2 - 16, fontSize: Math.min(20, Math.max(13, b.r * 0.23)) }}
-                  >
-                    <span className={`px-1 ${on ? "font-semibold" : ""}`}>{d.moves[m.id].tag}</span>
-                  </button>
-                );
-              })}
+              {rect && stage.steps && <Steps d={d} moves={stage.moves ?? []} at={stage.steps(rect)} onLook={look} />}
             </div>
           )}
         </div>

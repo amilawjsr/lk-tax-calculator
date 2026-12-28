@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { FileText, ChevronDown, Heart, Plus } from "lucide-react";
+import { FileText, ChevronDown, Heart, Plus, X } from "lucide-react";
 import { formatNumber, formatShortPercent as pct } from "@/lib/formatters";
 import type { Dict } from "@/lib/i18n";
 import type { Profile } from "@/lib/profile";
@@ -47,6 +47,16 @@ export function Controls({ d, id, list, tuning: t, profile, net, onTune, onProfi
     priority: () => <Choice label={d.world.priority} value={t.priority} onChange={(priority) => onTune({ priority })} options={(["balanced", "pay", "tax", "prices"] as const).map((r) => ({ id: r, text: d.world.priorities[r] }))} />,
     rival: () => <PlacePicker d={d} value={rival(t)} onChange={(place) => onTune({ place, offer: null })} />,
     taxRival: () => <PlacePicker d={d} taxedOnly value={offerPlace(t)} onChange={(place) => onTune({ place, offer: null })} />,
+    beside: () => (
+      <>
+        <PlacePicker d={d} taxedOnly value={offerPlace(t)} empty={t.beside ? undefined : d.days.compare} onChange={(place) => onTune({ place, offer: null, beside: true })} />
+        {t.beside && (
+          <button type="button" className="ghost-pill" onClick={() => onTune({ beside: false })}>
+            <X aria-hidden className="h-4 w-4" strokeWidth={2} /> {d.days.alone}
+          </button>
+        )}
+      </>
+    ),
     place: () => <PlacePicker d={d} home={id === "prices"} taxedOnly={id === "offer"} value={id === "prices" ? t.place : offerPlace(t)} onChange={(place) => onTune({ place, offer: null })} />,
     offer: () => <Money label={d.world.offer} unit={country(offerPlace(t)).currency} value={offerOf(t)} onChange={(offer) => onTune({ offer })} />,
     bill: () => <Money label={d.shop.bill} unit="LKR" value={t.bill} onChange={(bill) => onTune({ bill })} />,

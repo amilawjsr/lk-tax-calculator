@@ -468,6 +468,40 @@ export function yearScene(rect: Rect, b: SalaryBreakdown, d: Dict): Scene {
   return scene(dots, { labels });
 }
 
+/** The same year in two countries: 365 days each, tax first. */
+export function yearsScene(rect: Rect, rows: Array<{ id: PlaceId; label: string; cap: string; tax: number; social: number }>): Scene {
+  const slot = rect.h / rows.length;
+  const head = 30;
+  const tall = Math.min(slot - head - 12, 230);
+  // The number of rows that makes the days biggest
+  const size = (deep: number) => Math.min(rect.w / Math.ceil(365 / deep), tall / deep);
+  const deep = Array.from({ length: 30 }, (_, i) => i + 1).reduce((a, k) => (size(k) > size(a) ? k : a));
+  const pitch = size(deep);
+  const wide = Math.ceil(365 / deep) * pitch;
+  const x0 = rect.x + (rect.w - wide) / 2;
+  const dots: DotTarget[] = [];
+  const labels: SceneLabel[] = [];
+  const hot: Hot[] = [];
+  rows.forEach((c, i) => {
+    const t = `whole:${c.id}`;
+    const top = rect.y + i * slot + (slot - head - pitch * deep) / 2;
+    for (let k = 0; k < 365; k++) {
+      dots.push({
+        at: "spot",
+        x: x0 + (Math.floor(k / deep) + 0.5) * pitch,
+        y: top + head + ((k % deep) + 0.5) * pitch,
+        r: pitch * 0.4,
+        kind: k < c.tax ? "tax" : k < c.tax + c.social ? "epf" : "keep",
+        t,
+      });
+    }
+    labels.push({ id: `l${c.id}`, x: x0, y: top, align: "left", text: c.label, strong: true, flag: c.id, t });
+    labels.push({ id: `c${c.id}`, x: x0 + wide, y: top, align: "right", text: c.cap });
+    hot.push({ t, x: rect.x, y: rect.y + i * slot, w: rect.w, h: slot });
+  });
+  return scene(dots, { labels, hot });
+}
+
 /** On a tall screen the year is twelve small calendars, which keeps every day big enough to see. */
 function monthBlocks(rect: Rect, kinds: DotKind[], months: string[]): Scene {
   const pitch = Math.min(rect.w / 23, (rect.h - 4 * 26) / 23);
@@ -696,75 +730,6 @@ export function monthScene(rect: Rect, spent: number): Scene {
     }
   }
   return scene(dots);
-}
-
-export interface Bubble {
-  id: string;
-  value: number;
-  x: number;
-  y: number;
-  r: number;
-}
-
-/** Packs circles whose size follows their value, kept big enough to read and tap. */
-export function packBubbles(rect: Rect, items: Array<{ id: string; value: number }>): Bubble[] {
-  if (!items.length) return [];
-  const max = Math.sqrt(items[0].value);
-  const side = Math.sqrt((rect.w * rect.h) / items.length);
-  const big = Math.min(side * (side < 130 ? 0.46 : 0.62), rect.w * 0.3, rect.h * 0.34, 150);
-  // On tiny screens the circles shrink rather than run into each other
-  const small = Math.min(46, big, side * 0.4);
-  const gap = Math.min(22, side * 0.12);
-  const cx = rect.x + rect.w / 2;
-  const cy = rect.y + rect.h / 2;
-  const list = items.map((it, i) => ({
-    ...it,
-    r: Math.max(small, big * (Math.sqrt(it.value) / max)),
-    x: cx + Math.cos(i * GOLDEN) * 40 * Math.sqrt(i) * (rect.w / rect.h),
-    y: cy + Math.sin(i * GOLDEN) * 40 * Math.sqrt(i),
-  }));
-  for (let turn = 0; turn < 400; turn++) {
-    for (const p of list) {
-      p.x += (cx - p.x) * 0.01;
-      p.y += (cy - p.y) * 0.01;
-    }
-    for (let i = 0; i < list.length; i++) {
-      for (let j = i + 1; j < list.length; j++) {
-        const [p, q] = [list[i], list[j]];
-        const dx = q.x - p.x || 0.01;
-        const dy = q.y - p.y || 0.01;
-        const dist = Math.hypot(dx, dy);
-        const over = p.r + q.r + gap - dist;
-        if (over <= 0) continue;
-        p.x -= (dx / dist) * over * 0.5;
-        p.y -= (dy / dist) * over * 0.5;
-        q.x += (dx / dist) * over * 0.5;
-        q.y += (dy / dist) * over * 0.5;
-      }
-      const p = list[i];
-      p.x = Math.min(rect.x + rect.w - p.r - 8, Math.max(rect.x + p.r + 8, p.x));
-      p.y = Math.min(rect.y + rect.h - p.r - 8, Math.max(rect.y + p.r + 8, p.y));
-    }
-  }
-  return list;
-}
-
-export function bubbleScene(bubbles: Bubble[], picked: string | null): Scene {
-  const girth = bubbles.map((b) => b.r);
-  const counts = apportion(girth, Math.min(DOTS, Math.round(girth.reduce((a, v) => a + v, 0) * 1.5)));
-  return scene(
-    bubbles.flatMap((b, i) =>
-      Array.from({ length: counts[i] }, (_, j) => ({
-        at: "ring" as const,
-        cx: b.x, cy: b.y, R: b.r, tube: 6,
-        a: (j / counts[i]) * Math.PI * 2,
-        b: j * GOLDEN,
-        r: 1.9,
-        kind: (b.id === picked ? "ink" : "keep") as DotKind,
-        t: `move:${b.id}`,
-      }))
-    )
-  );
 }
 
 export interface WheelDate {

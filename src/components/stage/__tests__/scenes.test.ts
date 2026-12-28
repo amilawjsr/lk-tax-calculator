@@ -118,6 +118,16 @@ describe("three languages", () => {
   }
 });
 
+describe("the year next to another country", () => {
+  const b = salaryOf(withGross(DEFAULT_PROFILE, 400_000));
+  it.each(Object.keys(DICTS) as Lang[])("gives both countries 365 days, in %s", (lang) => {
+    const view = buildStage("days", DEFAULT_PROFILE, b, { ...DEFAULT_TUNING, place: "DE", beside: true }, null, DICTS[lang]);
+    for (const w of [288, 900]) expect(view.scene({ x: 0, y: 0, w, h: 260 }).dots).toHaveLength(730);
+    expect(view.note).toContain(DICTS[lang].place.DE);
+    expect(view.note).not.toMatch(/undefined|NaN/);
+  });
+});
+
 describe("the money river", () => {
   const sizes = [rect, { x: 0, y: 0, w: 366, h: 520 }, { x: 0, y: 0, w: 296, h: 270 }, { x: 0, y: 0, w: 800, h: 190 }, { x: 0, y: 0, w: 1376, h: 620 }];
   const many: Cost[] = COST_IDS.map((kind, i) => ({ id: kind, kind, value: 5_000 + i * 2_000, vat: COST_KINDS[kind] }));
