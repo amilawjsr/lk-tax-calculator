@@ -58,6 +58,7 @@ const SOURCES = {
   imports: "https://www.customs.gov.lk/",
   prices: "https://www.imf.org/en/Publications/WEO",
   pay: "https://www.oecd.org/en/topics/taxing-wages.html",
+  costs: "https://www.worldbank.org/en/programs/icp",
   abroad: "https://taxsummaries.pwc.com/",
   rates: "https://www.exchangerate-api.com/",
 } as const;

@@ -2,7 +2,7 @@ import land from "@/data/globe.json";
 import { upcomingDates } from "@/lib/dates";
 import { formatCompactLKR, formatNumber as n, formatShortPercent as pct } from "@/lib/formatters";
 import { exampleCosts, sumCosts, vatOf, type Cost } from "@/lib/costs";
-import { comparePaths, DEFAULT_PLAN, liveAbroad, projectPlan, realOf, runsOut, type Ahead, type Life, type Plan, type PlanYear } from "@/lib/future";
+import { asLife, byLife, comparePaths, DEFAULT_PLAN, liveAbroad, projectPlan, realOf, runsOut, type Ahead, type Life, type Plan, type PlanYear } from "@/lib/future";
 import type { Dict } from "@/lib/i18n";
 import { findMoves, isRaise, raiseImpact, type Move } from "@/lib/moves";
 import {
@@ -38,7 +38,9 @@ import {
   pricesNow,
   rankPlaces,
   REGION_IDS,
+  guessWork,
   samePay,
+  type Work,
   usState,
   shopTax,
   type UsStateId,
@@ -67,6 +69,7 @@ import {
   packFaces,
   paydayScene,
   rankScene,
+  textWidth,
   stairScene,
   taxDays,
   taxFreedomDate,
@@ -143,6 +146,9 @@ export interface Tuning {
   plan: Plan;
   /** Where life is compared. It starts from the countries people move to */
   lifeGroup: GroupId;
+  /** The kind of work there, until chosen guessed from the salary, and pay against what is usual for it */
+  work: Work | null;
+  skill: number;
 }
 
 /** What two countries are compared on, a few things at a time */
@@ -172,6 +178,8 @@ export const DEFAULT_TUNING: Tuning = {
   offer: null,
   plan: DEFAULT_PLAN,
   lifeGroup: "popular",
+  work: null,
+  skill: 1,
 };
 
 /** Where an offer can come from: the chosen country, or a well-known one where we have no tax rules. */
@@ -190,7 +198,7 @@ export interface StageView {
   title: string;
   note?: string;
   legend?: Array<{ kind: DotKind; text: string }>;
-  controls?: Array<"mode" | "inflation" | "longPrices" | "group" | "taxGroup" | "lifeGroup" | "measure" | "sort" | "rival" | "priority" | "level" | "place" | "offer" | "raise" | "living" | "extras" | "share" | "bill" | "item" | "itemPrice" | "itemSize" | "side" | "taxRival" | "costs" | "plan" | "years" | "report" | "beside">;
+  controls?: Array<"mode" | "inflation" | "longPrices" | "group" | "taxGroup" | "lifeGroup" | "work" | "skill" | "ahead" | "measure" | "sort" | "rival" | "priority" | "level" | "place" | "offer" | "raise" | "living" | "extras" | "share" | "bill" | "item" | "itemPrice" | "itemSize" | "side" | "taxRival" | "costs" | "plan" | "years" | "report" | "beside">;
   scene: (rect: Rect) => Scene;
   /** Dots stand for rupees, so their worth can be told */
   rupees?: boolean;
@@ -215,12 +223,22 @@ export function planTitle(list: PlanYear[], years: number, today: Date | null, d
   return d.plan.have(years, rough(realOf(list[years]).all, d));
 }
 
+/** The kind of work life abroad is worked out on: chosen, or guessed from the salary */
+export const workOf = (p: Profile, t: Tuning): Work => t.work ?? guessWork(salaryOf(p).grossMonthly);
+
 /** The same life in each country of the chosen group, and at home, best first */
-export function livesAhead(p: Profile, costs: Cost[], t: Tuning): Life[] {
+export function livesAhead(p: Profile, costs: Cost[], t: Tuning, group: GroupId = t.lifeGroup): Life[] {
   const { years } = t.plan;
   const mine = realOf(projectPlan(p, costs, t.plan, aheadOf(t), years)[years]);
-  return [{ id: "LK" as const, cash: mine.cash, pot: mine.pot, sent: mine.all }, ...taxedMembers(t.lifeGroup).map((c) => liveAbroad(c, t.level, p, costs, t.plan, aheadOf(t), years))].sort((x, y) => y.cash + y.pot - x.cash - x.pot);
+  const work = workOf(p, t);
+  return [asLife("LK", mine.cash, mine.pot, mine.all, years), ...taxedMembers(group).map((c) => liveAbroad(c, typicalPay(c, t.skill, work), p, costs, t.plan, aheadOf(t), years))].sort(byLife);
 }
+
+/** Two figures are all that a guess this far ahead can bear */
+const about = (v: number) => (v >= 999_500 ? `${Number((v / 1e6).toPrecision(2))}M` : `${Number((v / 1e3).toPrecision(2))}k`);
+/** What a life leaves at the end, or how far pay falls short */
+export const lifeCap = (l: Life, d: Dict) => (l.short ? d.plan.short(about(l.short)) : about(l.cash + l.pot));
+export const awayNote = (p: Profile, t: Tuning, d: Dict) => d.plan.awayNote(d.plan.works[workOf(p, t)], t.skill === 1 ? null : pct(t.skill, 0));
 
 /** Long-range figures are guesses, so they are shown as round ones. */
 export function rough(v: number, d: Dict): string {
@@ -920,12 +938,13 @@ export function buildStage(
       const v = d.plan;
       const { years } = t.plan;
       return {
-        title: lives[0].id === "LK" ? v.home(years) : v.away(d.place[lives[0].id], years),
-        note: v.awayNote(pct(t.level, 0)),
-        legend: legend(["keep", v.cash], ["epf", v.pot]),
-        controls: ["plan", "lifeGroup", "level"],
+        title: lives[0].short ? v.none : lives[0].id === "LK" ? v.home(years) : v.away(d.place[lives[0].id], years),
+        note: awayNote(p, t, d),
+        legend: legend(["keep", v.cash], ["epf", v.fund]),
+        controls: ["ahead", "lifeGroup", "work", "skill"],
         rupees: true,
-        scene: (r) => rankScene(r, lives.map((l) => ({ id: l.id, name: d.place[l.id], cap: formatCompactLKR(Math.round(l.cash + l.pot)), segs: segs(["keep", Math.max(0, l.cash), v.cash], ["epf", l.pot, v.pot]) })), "LK", 60),
+        // Those that do not work out stay on the list, so nobody has to wonder where they went
+        scene: (r) => rankScene(r, lives.map((l) => ({ id: l.id, name: d.place[l.id], cap: lifeCap(l, d), segs: l.short ? [] : segs(["keep", l.cash, v.cash], ["epf", l.pot, v.fund]) })), "LK", Math.max(60, 14 + Math.max(...lives.map((l) => textWidth(lifeCap(l, d))))), 99, true),
       };
     }
 

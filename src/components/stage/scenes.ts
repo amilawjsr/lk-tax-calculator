@@ -632,7 +632,7 @@ export function barScene(rect: Rect, rows: Column[]): Scene {
 
 let pen: CanvasRenderingContext2D | null = null;
 /** How wide a label will be, in the page's own font. A plain guess where there is no page. */
-function textWidth(text: string): number {
+export function textWidth(text: string): number {
   if (typeof document === "undefined") return text.length * 8;
   pen ??= document.createElement("canvas").getContext("2d");
   if (!pen) return text.length * 8;

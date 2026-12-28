@@ -2,11 +2,11 @@ import state from "@/data/state.json";
 import type { SalaryBreakdown } from "@/lib/tax-engine";
 import { US_STATES, usState, type UsStateId } from "./states";
 import { usCut } from "./taxes";
-import { country, taxed, TAXED, WORLD, type CountryId, type PlaceId } from "./places";
+import { country, taxed, TAXED, WORLD, type CountryId, type Part, type PlaceId } from "./places";
 
 export * from "./places";
 export * from "./groups";
-export { usCut } from "./taxes";
+export { interestTax, ownFund, usCut } from "./taxes";
 export { chooseUsState, US_STATE_IDS, usState, type UsStateId } from "./states";
 
 /** What a yearly salary turns into somewhere. `gross` is in local money, the rest in rupees a month. */
@@ -21,11 +21,14 @@ export interface Outcome {
   share: number;
 }
 
+/** Local money for a dollar's worth. A salary is spent on what households buy. Where only the price of everything produced is known, both sides use that. */
+const buying = (id: PlaceId, of: PlaceId = id) => WORLD.countries[of][WORLD.countries[id].home ? "home" : "ppp"]!;
+
 /** Rupees a month that buy, in Sri Lanka, what `local` a year buys there. */
-export const feelsLike = (id: PlaceId, local: number) => (local / WORLD.countries[id].ppp) * (WORLD.countries.LK.ppp / 12);
+export const feelsLike = (id: PlaceId, local: number) => (local / buying(id)) * (buying(id, "LK") / 12);
 
 /** Yearly local pay that buys there what `monthly` rupees buy in Sri Lanka. */
-export const samePay = (id: PlaceId, monthly: number) => ((monthly * 12) / WORLD.countries.LK.ppp) * WORLD.countries[id].ppp;
+export const samePay = (id: PlaceId, monthly: number) => ((monthly * 12) / buying(id, "LK")) * buying(id);
 
 /** Rupees a month at the bank's exchange rate. */
 export const atTheBank = (id: CountryId, local: number) => (local / WORLD.perUsd[country(id).currency]) * (WORLD.perUsd.LKR / 12);
@@ -54,7 +57,46 @@ export function home(b: SalaryBreakdown): Outcome {
   };
 }
 
-export const typicalPay = (id: CountryId, level: number) => (WORLD.countries[id].pay ?? 0) * level;
+export const THIS_YEAR = Number(WORLD.ratesOn.slice(0, 4));
+/** The price rise of one year, %. Years past the forecasts repeat the last one */
+export function rise(id: PlaceId, year: number): number {
+  const list = WORLD.countries[id].inflation;
+  return list[Math.min(year - WORLD.from, list.length - 1)] ?? 0;
+}
+
+/** Kinds of work, as the ILO groups them */
+export const WORK = ["managers", "professionals", "technicians", "office", "service", "trades", "helpers"] as const;
+export type Work = (typeof WORK)[number];
+/** Yearly pay there in today's money: `level` times the average for everyone, or for one kind of work. Older figures are raised by the prices since. */
+export function typicalPay(id: CountryId, level: number, work?: Work): number {
+  const c = WORLD.countries[id];
+  let pay = (c.pay ?? 0) * level * (work ? (c.work?.[WORK.indexOf(work)] ?? 1) : 1);
+  for (let y = (c.payYear ?? THIS_YEAR) + 1; y <= THIS_YEAR; y++) pay *= 1 + rise(id, y) / 100;
+  return pay;
+}
+/** The kind of work whose usual pay in Sri Lanka is nearest. Nobody is taken for a manager on pay alone */
+export function guessWork(monthly: number): Work {
+  const { work = [], usual = 1 } = WORLD.countries.LK;
+  const off = (k: Work) => Math.abs(Math.log(Math.max(1, monthly) / usual / work[WORK.indexOf(k)]));
+  return WORK.slice(1).reduce((best, k) => (off(k) < off(best) ? k : best));
+}
+
+/** What `rupees` of one thing in Sri Lanka costs there, in local money */
+export function costThere(id: CountryId, rupees: number, part?: Part): number {
+  const at = (c: PlaceId) => buying(id, c) * (part ? (WORLD.countries[c].parts?.[part] ?? 1) : 1);
+  return (rupees * at(id)) / at("LK");
+}
+
+/** Yearly pay growth past prices, %. Held between 0 and 3, since pay rarely keeps up with fast output for long */
+export const payGrowth = (id: PlaceId) => Math.min(3, Math.max(0, WORLD.countries[id].grows ?? 0));
+
+/** What savings there earn past prices, %, before tax. An old rate is set against the prices of its own year too. Unknown means they only keep up. */
+export function savingGrowth(id: CountryId): number {
+  const { bank } = WORLD.countries[id];
+  if (!bank) return 0;
+  const gap = bank.rate - pricesAhead(id);
+  return Math.min(3, Math.max(-2, bank.year < THIS_YEAR ? Math.min(gap, bank.rate - rise(id, bank.year)) : gap));
+}
 
 /** The yearly pay to ask for there, so take-home buys what `netMonthly` rupees buy here. */
 export function askFor(id: CountryId, netMonthly: number): number {

@@ -1,4 +1,4 @@
-import { known, taxed, type PlaceId } from "@/lib/world";
+import { COUNTRIES, known, taxed, type PlaceId } from "@/lib/world";
 import { COST_IDS, COST_KINDS, type Cost } from "@/lib/costs";
 import { describe, expect, it } from "vitest";
 import { upcomingDates } from "@/lib/dates";
@@ -72,7 +72,7 @@ describe("dates", () => {
 describe("three languages", () => {
   const script: Record<Lang, RegExp> = { en: /[A-Za-z]/, si: /[\u0D80-\u0DFF]/, ta: /[\u0B80-\u0BFF]/ };
   // Names and units that stay in Latin letters everywhere
-  const shared = /EPF|ETF|API|PDF|PNG|JPG|WebP|Gemini|AI|LKR|AUD|MB|KB|T10|[kM]\b/g;
+  const shared = new RegExp(`EPF|ETF|API|PDF|PNG|JPG|WebP|Gemini|AI|LKR|${COUNTRIES.map((c) => c.currency).join("|")}|MB|KB|T10|[kM]\\b`, "g");
   const today = new Date(2026, 11, 27);
 
   for (const lang of Object.keys(DICTS) as Lang[]) {
