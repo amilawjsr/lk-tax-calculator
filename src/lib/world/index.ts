@@ -1,9 +1,13 @@
 import state from "@/data/state.json";
 import type { SalaryBreakdown } from "@/lib/tax-engine";
+import { US_STATES, usState, type UsStateId } from "./states";
+import { usCut } from "./taxes";
 import { country, taxed, TAXED, WORLD, type CountryId, type PlaceId } from "./places";
 
 export * from "./places";
 export * from "./groups";
+export { usCut } from "./taxes";
+export { chooseUsState, US_STATE_IDS, usState, type UsStateId } from "./states";
 
 /** What a yearly salary turns into somewhere. `gross` is in local money, the rest in rupees a month. */
 export interface Outcome {
@@ -115,6 +119,16 @@ interface StateData {
 }
 export const STATE = state as unknown as Partial<Record<PlaceId, StateData>>;
 
+/** Share of average US pay left after tax in one state */
+export const stateKeeps = (state: UsStateId) => {
+  const pay = typicalPay("US", 1);
+  const { tax, social } = usCut(pay, state);
+  return (pay - tax - social) / pay;
+};
+
+/** Tax on shopping, %. Each US state sets its own. */
+export const shopTax = (id: PlaceId): number | null => (id === "US" ? US_STATES[usState()].sales : (STATE[id]?.vat ?? null));
+
 /** What countries are compared by. */
 export const MEASURES = ["income", "prices", "tax", "vat", "duty", "health", "school"] as const;
 export type Measure = (typeof MEASURES)[number];
@@ -125,6 +139,7 @@ export function measure(id: PlaceId, by: Measure, b: SalaryBreakdown): number | 
   if (by === "income") return incomeOf(id);
   if (by === "prices") return pricesNow(id).rate;
   if (by === "tax") return keptShare(id, b);
+  if (by === "vat") return shopTax(id);
   const s = STATE[id];
   return (by === "duty" ? s?.duty?.[0] : s?.[by]) ?? null;
 }
@@ -138,7 +153,7 @@ export function against(v: number, mine: number, by: Measure): 1 | 0 | -1 {
 
 /** The share of pay left after income tax and social insurance goes on living. How much of the whole pay is lost to VAT there? */
 export function hiddenShare(id: PlaceId, kept: number, living: number, taxed: number): number {
-  const rate = (STATE[id]?.vat ?? 0) / 100;
+  const rate = (shopTax(id) ?? 0) / 100;
   return kept * living * taxed * (rate / (1 + rate));
 }
 

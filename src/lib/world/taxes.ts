@@ -8,33 +8,20 @@
  * is listed only when both its rules and its average pay have a source.
  */
 
-export interface Cut {
-  tax: number;
-  social: number;
-}
+import { bands, INF, over, upTo, type Band, type Cut } from "./bands";
+import { US_STATES, usState, type UsStateId } from "./states";
 
-type Band = [upTo: number, rate: number];
+export type { Cut } from "./bands";
 
-/** Tax on `income` where each band charges its own slice. */
-function bands(income: number, list: Band[]): number {
-  let tax = 0;
-  let from = 0;
-  for (const [upTo, rate] of list) {
-    if (income <= from) break;
-    tax += (Math.min(income, upTo) - from) * rate;
-    from = upTo;
-  }
-  return tax;
-}
-
-const over = (v: number, floor: number) => Math.max(0, v - floor);
-const upTo = (v: number, cap: number) => Math.min(v, cap);
-const INF = Infinity;
-
-const us = (g: number): Cut => ({
-  tax: bands(over(g, 16_100), [[12_400, 0.1], [50_400, 0.12], [105_700, 0.22], [201_775, 0.24], [256_225, 0.32], [640_600, 0.35], [INF, 0.37]]),
-  social: upTo(g, 184_500) * 0.062 + g * 0.0145 + over(g, 200_000) * 0.009,
-});
+/** Federal tax and social security, then the state's own. */
+export const usCut = (g: number, state: UsStateId): Cut => {
+  const own = US_STATES[state].cut(g);
+  return { tax: usTax(g) + own.tax, social: usSocial(g) + own.social };
+};
+const us = (g: number) => usCut(g, usState());
+const usTax = (g: number) =>
+  bands(over(g, 16_100), [[12_400, 0.1], [50_400, 0.12], [105_700, 0.22], [201_775, 0.24], [256_225, 0.32], [640_600, 0.35], [INF, 0.37]]);
+const usSocial = (g: number) => upTo(g, 184_500) * 0.062 + g * 0.0145 + over(g, 200_000) * 0.009;
 
 const gb = (g: number): Cut => {
   const allowance = Math.max(0, 12_570 - over(g, 100_000) / 2);
@@ -133,7 +120,8 @@ const fr = (g: number): Cut => {
 };
 
 const es = (g: number): Cut => {
-  const social = upTo(g, 61_214.4) * 0.065;
+  // Pay above the cap has carried a small solidarity charge since 2025
+  const social = upTo(g, 61_214.4) * 0.065 + over(upTo(g, 67_335.84), 61_214.4) * 0.0019 + over(upTo(g, 91_821.6), 67_335.84) * 0.0021 + over(g, 91_821.6) * 0.0024;
   const net = g - social;
   const relief = net <= 14_852 ? 7_302 : net <= 17_673.52 ? 7_302 - 1.75 * (net - 14_852) : net <= 19_747.5 ? 2_364.34 - 1.14 * (net - 17_673.52) : 0;
   const taxable = over(net, 2_000 + relief);
@@ -153,9 +141,12 @@ const it = (g: number): Cut => {
     (r > 25_000 && r <= 35_000 ? 65 : 0);
   const wedge = r > 20_000 && r <= 32_000 ? 1_000 : r > 32_000 && r <= 40_000 ? (1_000 * (40_000 - r)) / 8_000 : 0;
   const bonus = r <= 8_500 ? r * 0.071 : r <= 15_000 ? r * 0.053 : r <= 20_000 ? r * 0.048 : 0;
-  const national = over(bands(r, [[28_000, 0.23], [50_000, 0.33], [INF, 0.43]]), work + wedge);
+  const first = bands(r, [[28_000, 0.23], [50_000, 0.33], [INF, 0.43]]);
+  // Low pay gets 1,200 a year back once the tax is more than the work credit less 75
+  const low = r <= 15_000 && first > work - 75 ? 1_200 : 0;
+  const national = over(first, work + wedge);
   const local = national <= 0 ? 0 : bands(r, [[15_000, 0.0123], [28_000, 0.0158], [50_000, 0.0172], [INF, 0.0173]]) + (r > 23_000 ? r * 0.008 : 0);
-  return { tax: over(national + local, bonus), social };
+  return { tax: over(national + local, bonus + low), social };
 };
 
 const se = (g: number): Cut => {
@@ -227,8 +218,9 @@ const be = (g: number): Cut => {
 const pt = (g: number): Cut => {
   const social = g * 0.11;
   const taxable = over(g, Math.max(4_587.09, social));
+  // Decree-Law 212/2026 cut the first six rates in November, back to January
   const tax = bands(taxable, [
-    [8_342, 0.125], [12_587, 0.157], [17_838, 0.212], [23_089, 0.241], [29_397, 0.311], [43_090, 0.349], [46_566, 0.431], [86_634, 0.446], [INF, 0.48],
+    [8_342, 0.122], [12_587, 0.152], [17_838, 0.207], [23_089, 0.236], [29_397, 0.306], [43_090, 0.346], [46_566, 0.431], [86_634, 0.446], [INF, 0.48],
   ]);
   return {
     // No one is taxed below the minimum income, and tax climbs back gently above it
@@ -244,9 +236,9 @@ const ch = (g: number): Cut => {
   const f = over(net, work + 1_800);
   const federal =
     f > 793_900 ? f * 0.115
-    : bands(f, [[15_200, 0], [33_200, 0.0077], [43_500, 0.0088], [58_000, 0.0264], [76_200, 0.0297], [82_100, 0.0594], [108_900, 0.066], [141_500, 0.088], [185_000, 0.11], [INF, 0.132]]);
+    : bands(f, [[15_200, 0], [33_200, 0.0077], [43_500, 0.0088], [58_000, 0.0264], [76_200, 0.0297], [82_100, 0.0594], [108_900, 0.066], [141_500, 0.088], [185_100, 0.11], [INF, 0.132]]);
   const simple = bands(over(net, work + 2_900), [
-    [7_000, 0], [12_000, 0.02], [16_800, 0.03], [24_800, 0.04], [34_500, 0.05], [45_700, 0.06], [58_700, 0.07], [76_400, 0.08], [110_400, 0.09], [144_000, 0.1], [197_400, 0.11], [266_700, 0.12], [INF, 0.13],
+    [7_000, 0], [12_000, 0.02], [16_800, 0.03], [24_800, 0.04], [34_500, 0.05], [45_700, 0.06], [58_800, 0.07], [76_400, 0.08], [110_400, 0.09], [144_100, 0.1], [197_400, 0.11], [266_700, 0.12], [INF, 0.13],
   ]);
   return { tax: federal + simple * 2.14 + Math.min(24, net), social };
 };
@@ -323,8 +315,8 @@ const bd = (g: number): Cut => ({
 const mv = (g: number): Cut => ({ tax: bands(g, [[720_000, 0], [1_200_000, 0.055], [1_800_000, 0.08], [2_400_000, 0.12], [INF, 0.15]]), social: 0 });
 
 const my = (g: number): Cut => {
-  // Newcomers put 2% into the provident fund. The injury scheme rose in June 2026
-  const social = g * 0.02 + upTo(g, 72_000) * 0.0064;
+  // Newcomers put 2% into the provident fund. Cover for injuries off work, 0.75% paid by the worker, began in June 2026 and stays compulsory for foreign workers
+  const social = g * 0.02 + upTo(g, 72_000) * (0.005 + (0.0075 * 7) / 12);
   return {
     tax: bands(over(g, 9_000 + Math.min(g * 0.02, 4_000)), [
       [5_000, 0], [20_000, 0.01], [35_000, 0.03], [50_000, 0.06], [70_000, 0.11], [100_000, 0.19], [400_000, 0.25], [600_000, 0.26], [2_000_000, 0.28], [INF, 0.3],
@@ -387,12 +379,13 @@ const eg = (g: number): Cut => {
 };
 
 const br = (g: number): Cut => {
-  const m = g / 12;
-  const social = bands(upTo(m, 8_475.55), [[1_621, 0.075], [2_902.84, 0.09], [4_354.27, 0.12], [INF, 0.14]]);
-  const tax = bands(over(m, Math.max(social, 607.2)), [[2_428.8, 0], [2_826.65, 0.075], [3_751.05, 0.15], [4_664.68, 0.225], [INF, 0.275]]);
-  // Since 2026 nothing is due up to 5,000 a month, and less than before up to 7,350
-  const cut = m <= 5_000 ? tax : m <= 7_350 ? over(978.62, m * 0.133145) : 0;
-  return { tax: over(tax, cut) * 12, social: social * 12 };
+  const social = bands(upTo(g / 12, 8_475.55), [[1_621, 0.075], [2_902.84, 0.09], [4_354.27, 0.12], [INF, 0.14]]) * 12;
+  // The yearly return allows a fifth of pay, up to 17,640, in place of what was really spent
+  const taxable = over(g, Math.max(social, Math.min(17_640, g * 0.2)));
+  const tax = bands(taxable, [[29_145.6, 0], [33_919.8, 0.075], [45_012.6, 0.15], [55_976.16, 0.225], [INF, 0.275]]);
+  // Since 2026 nothing is due up to 60,000 a year, and less than before up to 88,200
+  const cut = g <= 60_000 ? tax : g <= 88_200 ? over(8_429.73, g * 0.095575) : 0;
+  return { tax: over(tax, cut), social };
 };
 
 const pl = (g: number): Cut => {
@@ -415,7 +408,12 @@ const gr = (g: number): Cut => {
   return { tax: over(bands(income, [[10_000, 0.09], [20_000, 0.2], [30_000, 0.26], [40_000, 0.34], [60_000, 0.39], [INF, 0.44]]), credit), social };
 };
 
-const ro = (g: number): Cut => ({ tax: g * 0.65 * 0.1, social: g * 0.35 });
+const ro = (g: number): Cut => {
+  // The minimum wage went from 4,050 to 4,325 a month in July. Pay up to 2,000 above it gets part of it free of tax
+  const least = 4_187.5;
+  const free = least * 0.2 * Math.min(1, over(1, over(g / 12, least) / 2_000)) * 12;
+  return { tax: over(g * 0.65, free) * 0.1, social: g * 0.35 };
+};
 
 const cy = (g: number): Cut => {
   const social = upTo(g, 68_904) * 0.088 + upTo(g, 180_000) * 0.0265;
@@ -434,7 +432,7 @@ export interface Country {
 
 /** Every country except Sri Lanka, whose own engine handles it. */
 export const COUNTRIES = [
-  { id: "US", currency: "USD", where: "Texas", cut: us },
+  { id: "US", currency: "USD", where: "the chosen state", cut: us },
   { id: "GB", currency: "GBP", where: "England", cut: gb },
   { id: "AU", currency: "AUD", cut: au },
   { id: "NZ", currency: "NZD", cut: nz },

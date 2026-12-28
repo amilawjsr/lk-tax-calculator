@@ -19,7 +19,10 @@ import {
   taxed,
   typicalPay,
   MEASURES,
-  STATE,
+  shopTax,
+  US_STATE_IDS,
+  stateKeeps,
+  usState,
   WORLD,
   type GroupId,
   type Measure,
@@ -292,6 +295,14 @@ export function detailOf(topic: string, stage: StageId, p: Profile, b: SalaryBre
         const pay = outcome(c, typicalPay(c, 1));
         sections.push({ title: l.taxedThere, rows: rows(row("keep", o.keep, w.keep), row("tax", o.tax, w.tax), row("epf", o.social, d.world.social)) });
         sections.push({ title: l.average, note: l.averageNote, rows: [{ ...row(against(pay.keep, b.netMonthly, "income") > 0 ? "keep" : "tax", pay.keep, d.place[c]), flag: c }, { ...row("ink", b.netMonthly, w.yours, "money:keep"), flag: "LK" }] });
+        if (c === "US")
+          sections.push({
+            title: d.states.title, note: d.states.why,
+            rows: US_STATE_IDS.map((s) => {
+              const kept = stateKeeps(s);
+              return { kind: s === usState() ? "keep" : "other", text: d.states.names[s], show: pct(kept, 0), size: kept };
+            }),
+          });
         const score = stage === "best" ? rankPlaces(t.priority, t.level, home(b)).find((o) => o.id === c) : undefined;
         if (score) sections.unshift({ title: l.points(n(score.total)), rows: [row("keep", score.points.pay, d.best.pay), row("epf", score.points.tax, d.best.tax), row("ink", score.points.prices, d.best.prices)] });
       }
@@ -400,8 +411,8 @@ export function detailOf(topic: string, stage: StageId, p: Profile, b: SalaryBre
 
     case "bill": {
       const c = id as PlaceId;
-      const rate = STATE[c]?.vat;
-      if (rate === undefined) return null;
+      const rate = shopTax(c);
+      if (rate === null) return null;
       const goods = t.bill * (1 - insidePrice(VAT));
       const tax = (goods * rate) / 100;
       const near = inOrder("vat", b);
@@ -423,7 +434,7 @@ export function detailOf(topic: string, stage: StageId, p: Profile, b: SalaryBre
 
     case "charge": {
       const w2 = d.imports;
-      const x = landed(t.item, priceOf(t), sizeOf(t));
+      const x = landed(t.item, priceOf(t), sizeOf(t), today);
       const v = id === "price" ? x.price : id === "total" ? x.total : x.charges[id as ChargeId];
       if (!v) return null;
       const all = CHARGES.filter((c) => x.charges[c] > 0.5);

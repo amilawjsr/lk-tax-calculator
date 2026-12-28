@@ -196,7 +196,13 @@ export const en = {
     return: "Return due",
   },
 
-  where: { US: "Texas", GB: "England", CA: "Ontario", CH: "Zurich", ES: "Madrid", IT: "Milan", CN: "Shanghai" },
+  states: {
+    title: "US state",
+    why: "California is the largest state and has the most Sri Lankans. The others cover the next big communities, plus states with high tax, flat tax and no income tax.",
+    note: "What you keep of every 100 of average US pay. Living costs also differ between states, and that is not counted here.",
+    names: { CA: "California", NY: "New York City", NJ: "New Jersey", TX: "Texas", FL: "Florida", WA: "Washington state", IL: "Illinois", MA: "Massachusetts" },
+  },
+  where: { GB: "England", CA: "Ontario", CH: "Zurich", ES: "Madrid", IT: "Milan", CN: "Shanghai" },
   world: {
     group: "Which countries",
     groups: {
@@ -664,7 +670,7 @@ export const en = {
     totalText: (p: string) => `Taxes add ${p} to the price. The importer's profit and local costs come on top of this.`,
     about: {
       duty: "The main tax on goods from abroad. Phones and laptops have none.",
-      surcharge: "Half of the customs duty again, charged on vehicles.",
+      surcharge: "Half of the customs duty again, charged on vehicles until 31 December 2026.",
       port: "A levy on most goods that arrive by sea or air.",
       cess: "A charge meant to protect goods made in Sri Lanka and pay for export growth.",
       excise: "For vehicles it depends on engine or motor size, not on price. That is why small engines cost less to bring in.",
@@ -708,7 +714,7 @@ export const en = {
   },
   state: {
     title: (v: string) => `Only *${v} of every 100* rupees of tax come from income`,
-    note: (now: string, before: string) => `Of every 100 the country earned in 2025, ${now} went to tax. In 2021 it was ${before}`,
+    note: (now: string, before: string) => `Of every 100 the country earned in 2025, ${now} went to tax. In 2022 it was ${before}`,
     fromPay: "From income",
     fromBuying: "From buying things",
     all: "All tax",
@@ -717,11 +723,11 @@ export const en = {
     parts: { vat: "VAT", income: "Income tax", excise: "Fuel, vehicles, alcohol and more", trade: "Taxes on imports", rest: "Not split in the report" },
     about: {
       vat: "The largest one. Everyone who shops pays it, whatever they earn.",
-      income: "Paid on salaries, on interest and by companies. It has nearly doubled since 2021.",
+      income: "Paid on salaries, on interest and by companies.",
       excise: "Excise duty and other taxes, mostly inside prices.",
       trade: "Customs duty and levies on goods from abroad. The report says around 2.",
       rest: "The named parts are rounded and do not add up to the total, so this is the gap.",
-      all: "More than double the share of 2021. Richer countries often collect more than 30.",
+      all: "More than double the share of 2022. Richer countries often collect more than 30.",
     },
     source: "Where this comes from",
     sourceText: "Sri Lanka's Ministry of Finance, on the IMF programme, figures for 2025.",
