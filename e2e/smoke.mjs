@@ -11,10 +11,11 @@ const { chromium } = require("playwright");
 const AXE = require.resolve("axe-core/axe.min.js");
 const ONLY = process.env.ONLY;
 
-const PHONE = [390, 844], SMALL = [320, 568], SIDE = [740, 360], TABLET = [820, 1180], DESK = [1440, 900];
+const PHONE = [390, 844], SMALL = [320, 568], BARS = [390, 664], SIDE = [740, 360], TABLET = [820, 1180], DESK = [1440, 900];
 const pay = (basic, more = "") => `mode=employee&year=2025&basic=${basic}${more}`;
 const walks = [
   ...["en", "si", "ta"].flatMap((lang) => [SMALL, PHONE, DESK].map((size) => ({ lang, size, hash: pay(400000) }))),
+  ...["en", "si", "ta"].map((lang) => ({ lang, size: BARS, hash: pay(250000) })),
   { lang: "ta", size: SIDE, hash: pay(400000) },
   { lang: "si", size: TABLET, hash: pay(400000) },
   { lang: "en", size: SMALL, hash: pay(1) },
@@ -75,6 +76,12 @@ const look = () => {
     if (b.width && (b.left < -2 || b.right > W + 2)) out.push(`label "${el.textContent}" is cut off, ${Math.round(b.left)} to ${Math.round(b.right)}`);
     if (b.width && b.bottom > foot.top + 6) out.push(`label "${el.textContent}" is under the bottom bar`);
   }
+  const names = [...document.querySelectorAll(".picture *")].filter((el) => !el.children.length && el.textContent.trim() && !el.closest(".steps, .sr-only") && getComputedStyle(el).visibility !== "hidden" && getComputedStyle(el).opacity !== "0")
+    .map((el) => { const r = document.createRange(); r.selectNodeContents(el); return { t: el.textContent, b: r.getBoundingClientRect() }; }).filter((x) => x.b.width);
+  names.forEach((x, i) => names.slice(i + 1).forEach((y) => {
+    const across = Math.min(x.b.right, y.b.right) - Math.max(x.b.left, y.b.left), down = Math.min(x.b.bottom, y.b.bottom) - Math.max(x.b.top, y.b.top);
+    if (across > 4 && down > 0.45 * Math.min(x.b.height, y.b.height)) out.push(`label "${x.t}" is on top of "${y.t}"`);
+  }));
   return out;
 };
 

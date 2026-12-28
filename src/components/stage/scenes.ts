@@ -274,8 +274,10 @@ export function paydayScene(rect: Rect, b: SalaryBreakdown, d: Dict): Scene {
   // The jar that holds your share is wider, because it has the most to hold
   const gap = Math.min(28, rect.w * 0.05);
   const span = Math.min(rect.w, 760);
-  const small = segs.length > 3 ? 0.17 : 0.23;
   const free = span - gap * (segs.length - 1);
+  // Very long figures need wider jars to stand side by side
+  const asks = Math.max(...segs.filter((s) => s.kind !== "keep").map((s) => (textWidth(formatNumber(s.value)) * 1.15) / free));
+  const small = segs.length > 3 ? Math.min(0.24, Math.max(0.17, asks)) : Math.min(0.31, Math.max(0.23, asks));
   const widths = segs.map((s) => (s.kind === "keep" ? 1 - small * (segs.length - 1) : small) * free);
   const inner = widths.map((w) => w - 12);
   const pitch = Math.min(...segs.map((_, i) => Math.sqrt((inner[i] * h * 0.94) / Math.max(1, counts[i]))), 15);
@@ -556,6 +558,7 @@ export function columnScene(rect: Rect, cols: Column[], opts: { every?: number; 
   const floor = rect.y + head + h;
   const dots: DotTarget[] = [];
   const labels: SceneLabel[] = [];
+  const feet: SceneLabel[] = [];
   const hot: Hot[] = [];
   cols.forEach((c, i) => {
     const cx = rect.x + (i + 0.5) * slot;
@@ -576,7 +579,7 @@ export function columnScene(rect: Rect, cols: Column[], opts: { every?: number; 
     if (!opts.every || (i + (opts.from ?? 0)) % opts.every === 0) {
       const foot: SceneLabel = { id: `l${c.id}`, x: cx, y: floor + 8, text: c.label, strong: c.mine, t: c.t };
       if (slot < 30 && i === cols.length - 1) Object.assign(foot, { x: rect.x + rect.w, align: "right" });
-      labels.push(foot);
+      feet.push(foot);
     }
     if (c.cap) {
       labels.push({ id: `c${c.id}`, x: cx, y: floor - Math.ceil(n / wide) * pitch - 28, text: c.cap, strong: true, t: c.t });
@@ -585,6 +588,15 @@ export function columnScene(rect: Rect, cols: Column[], opts: { every?: number; 
     }
     if (c.t) hot.push({ t: c.t, x: cx - slot / 2, y: rect.y, w: slot, h: rect.h });
   });
+  // Names that would touch give way to the one after them, so the last always stands
+  let edge = Infinity;
+  for (const foot of feet.reverse()) {
+    const wide = textWidth(foot.text ?? "");
+    const right = foot.align === "right" ? foot.x : foot.x + wide / 2;
+    if (right > edge) continue;
+    labels.push(foot);
+    edge = right - wide - 6;
+  }
   // What the two rows of figures are
   if (opts.over) labels.push({ id: "over", x: rect.x, y: rect.y, align: "left", text: opts.over });
   if (opts.under) labels.push({ id: "under", x: rect.x + rect.w / 2, y: floor + 32, text: opts.under });
@@ -623,9 +635,7 @@ export function barScene(rect: Rect, rows: Column[]): Scene {
         });
       }
     });
-    let name = c.label;
-    const free = rect.w - (c.cap ? textWidth(c.cap) + 10 : 0);
-    while (name.length > 3 && textWidth(name) > free) name = `${name.replace(/…$/, "").slice(0, -1).trimEnd()}…`;
+    const name = fitted(c.label, rect.w - (c.cap ? textWidth(c.cap) + 10 : 0));
     labels.push({ id: `l${c.id}`, x: rect.x, y: top, align: "left", text: name, strong: true, t: c.t });
     if (c.cap) labels.push({ id: `c${c.id}`, x: rect.x + rect.w, y: top, align: "right", text: c.cap });
     if (c.t) hot.push({ t: c.t, x: rect.x, y: rect.y + i * slot, w: rect.w, h: slot });
@@ -641,6 +651,12 @@ export function textWidth(text: string): number {
   if (!pen) return text.length * 8;
   pen.font = `500 ${window.innerWidth < 640 ? 14.4 : 16}px ${getComputedStyle(document.body).fontFamily}`;
   return pen.measureText(text).width;
+}
+
+/** A name cut to the room there is for it */
+export function fitted(name: string, room: number): string {
+  while (name.length > 3 && textWidth(name) > room) name = `${name.replace(/…$/, "").slice(0, -1).trimEnd()}…`;
+  return name;
 }
 
 export interface Row {
@@ -1120,7 +1136,7 @@ export function ladderScene(rect: Rect, rungs: Rung[], top: number): Scene {
     const end = x0 + (v / top) * barW;
     run = v;
     if (i < rungs.length - 1) shapes.push({ d: `M${end} ${mid + thick / 2 + 2}V${mid + slot - thick / 2 - 2}`, kind: "ghost", alpha: 0.5, stroke: true });
-    labels.push({ id: `l${k.id}`, x: rect.x, y: over ? y : mid - 11, align: "left", text: k.name, t: k.t, strong: !!k.whole });
+    labels.push({ id: `l${k.id}`, x: rect.x, y: over ? y : mid - 11, align: "left", text: fitted(k.name, over ? rect.w : nameW - 10), t: k.t, strong: !!k.whole });
     labels.push({ id: `c${k.id}`, x: end + 8, y: mid - 11, align: "left", text: k.cap, strong: true });
     hot.push({ t: k.t, x: rect.x, y, w: rect.w, h: slot });
   });
@@ -1170,7 +1186,7 @@ export function blocksScene(rect: Rect, asks: Array<{ t: string; title: string; 
       const room = Math.max(pitch * across, Math.min(wide, 220));
       let name = b.name;
       const free = room - textWidth(b.cap) - 38;
-      while (name.length > 3 && textWidth(name) > free) name = `${name.replace(/…$/, "").slice(0, -1).trimEnd()}…`;
+      name = fitted(name, free);
       labels.push({ id: `n${a}${b.id}`, x, y: by, align: "left", text: name, flag: b.id, t: ask.t });
       labels.push({ id: `c${a}${b.id}`, x: x + room, y: by, align: "right", text: b.cap, strong: true });
       const rest = Math.max(0, 100 - b.parts.reduce((s, [, v]) => s + v, 0));
