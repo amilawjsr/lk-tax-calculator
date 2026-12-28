@@ -37,7 +37,8 @@ import {
   rival,
   rough,
   taxGroups,
-  MARKS,
+  dealOf,
+  dealOrder,
   priceOf,
   sizeOf,
   VERDICT,
@@ -456,25 +457,37 @@ export function detailOf(topic: string, stage: StageId, p: Profile, b: SalaryBre
       };
     }
 
-    case "mark": {
-      const m = MARKS.find((k) => k.id === id);
-      if (!m) return null;
+    case "swap": {
       const v = d.verdict;
-      const k = v.marks[m.id];
-      const other = rival(t);
-      const pair = (by: Measure) => {
-        const there = measure(other, by, b);
-        return there === null ? [] : [{ title: d.world.measures[by], rows: [flagRow(other, by, VERDICT[against(there, measure("LK", by, b)!, by)]), flagRow("LK", by, "ink")] }];
+      const other = offerPlace(t);
+      const by = id === "back" ? "back" : "paid";
+      const list = dealOrder(by, b, t);
+      const mine = dealOf("LK", b, t);
+      const part = (kind: DotKind, value: number, text: string): DetailRow => ({ kind, size: value, text, show: value.toFixed(1) });
+      const spots = list.filter((o, i) => i < 3 || o.id === "LK" || o.id === other);
+      const place = {
+        title: v.place,
+        rows: spots.map((o): DetailRow => ({ kind: o.id === "LK" ? "ink" : "other", flag: o.id, text: `${list.indexOf(o) + 1}. ${d.place[o.id]}`, show: o.v.toFixed(1), size: o.v, t: `country:${o.id}` })),
       };
-      const bits: Record<typeof m.id, { sections: Detail["sections"]; links: Detail["links"] }> = {
-        low: { sections: pair("tax"), links: [{ to: "bands" }, { to: "ladder" }] },
-        easy: { sections: [], links: [{ to: "dates" }, { to: "year" }] },
-        strong: { sections: [{ title: v.collected, rows: [{ kind: "other", text: "2021", show: String(REVENUE.before), size: REVENUE.before }, { kind: "keep", text: "2025", show: String(REVENUE.now), size: REVENUE.now }] }], links: [{ to: "state" }] },
-        hidden: { sections: pair("vat"), links: [{ to: "state" }, { to: "total" }, { to: "shop" }] },
-        steep: { sections: [{ title: l.steps, rows: bandRows(salaryOf(withGross(p, 500_000), "now")) }], links: [{ to: "ladder" }, { to: "budget" }] },
-        back: { sections: [...pair("health"), ...pair("school")], links: [{ to: "crowd", patch: { measure: "health" } }, { to: "state" }, { to: "versus", patch: { side: "state" } }] },
+      const pair = (m: Measure) => {
+        const there = measure(other, m, b);
+        return { title: d.world.measures[m], rows: [flagRow("LK", m, "ink"), ...(there === null ? [] : [flagRow(other, m, VERDICT[against(there, measure("LK", m, b)!, m)])])] };
       };
-      return { title: k.title, kind: m.good ? "keep" : "tax", figure: k.figure, unit: k.unit, text: k.text, ...bits[m.id] };
+      if (by === "back")
+        return {
+          title: v.backShort, kind: "keep", figure: mine.back!.toFixed(1), unit: v.back, text: v.backText,
+          sections: [pair("health"), pair("school"), place],
+          links: [{ to: "state" }, { to: "crowd", patch: { measure: "health" } }, { to: "versus", patch: { side: "state" } }],
+        };
+      const parts = (c: PlaceId) => {
+        const o = dealOf(c, b, t);
+        return { title: d.place[c], rows: [part("tax", o.tax, d.total.pay), part("vat", o.vat, d.total.shop), part("epf", o.social, d.world.social)].filter((k) => k.size! > 0.05) };
+      };
+      return {
+        title: v.paid, kind: "tax", figure: mine.paid.toFixed(1), unit: d.place.LK, text: v.paidText(d.place[other]),
+        sections: [parts("LK"), parts(other), place, { title: v.own, note: v.ownText, rows: [] }, { title: d.total.rough, note: d.total.roughText, rows: [] }],
+        links: [{ to: "total" }, { to: "taxes" }, { to: "bands" }],
+      };
     }
 
     case "revenue": {

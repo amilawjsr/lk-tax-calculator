@@ -1,10 +1,11 @@
+import { known, taxed, type PlaceId } from "@/lib/world";
 import { COST_IDS, COST_KINDS, type Cost } from "@/lib/costs";
 import { describe, expect, it } from "vitest";
 import { upcomingDates } from "@/lib/dates";
 import { DEFAULT_PROFILE, salaryOf, withGross } from "@/lib/profile";
 import { DICTS, type Lang } from "@/lib/i18n";
 import { detailOf } from "../../details";
-import { DEFAULT_TUNING, buildStage, stageIds } from "../../stages";
+import { DEFAULT_TUNING, buildStage, settled, stageIds } from "../../stages";
 import { apportion, columnScene, onBall, paydayScene, stairScene, taxFreedomDate, yearScene, type Scene, topicAt } from "../scenes";
 
 const en = DICTS.en;
@@ -125,6 +126,30 @@ describe("the year next to another country", () => {
     for (const w of [288, 900]) expect(view.scene({ x: 0, y: 0, w, h: 260 }).dots).toHaveLength(730);
     expect(view.note).toContain(DICTS[lang].place.DE);
     expect(view.note).not.toMatch(/undefined|NaN/);
+  });
+});
+
+describe("the deal you get for your tax", () => {
+  const view = (pay: number, place: PlaceId, lang: Lang = "en") => {
+    const b = salaryOf(withGross(DEFAULT_PROFILE, pay));
+    return buildStage("verdict", DEFAULT_PROFILE, b, settled({ ...DEFAULT_TUNING, place }, b.netMonthly), null, DICTS[lang]);
+  };
+  it("follows the country", () => {
+    expect(view(250_000, "GB").title).toContain("less back");
+    expect(view(250_000, "MV").title).toContain("A worse deal than");
+    expect(view(250_000, "NG").title).toContain("A better deal than");
+  });
+  it("follows the pay", () => {
+    expect(view(250_000, "VN").title).not.toBe(view(900_000, "VN").title);
+  });
+  it.each(Object.keys(DICTS) as Lang[])("has an answer for every country, in %s", (lang) => {
+    for (const place of known.filter(taxed)) {
+      const v = view(250_000, place, lang);
+      expect(v.title.split("*")).toHaveLength(3);
+      const s = v.scene({ x: 0, y: 0, w: 288, h: 180 });
+      expect(s.dots).toHaveLength(400);
+      expect(JSON.stringify([v.title, v.note, s.labels])).not.toMatch(/undefined|NaN/);
+    }
   });
 });
 
