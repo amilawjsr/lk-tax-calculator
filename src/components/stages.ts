@@ -1,6 +1,7 @@
 import land from "@/data/globe.json";
 import { upcomingDates } from "@/lib/dates";
 import { formatCompactLKR, formatNumber as n, formatShortPercent as pct } from "@/lib/formatters";
+import { exampleCosts, sumCosts, vatOf, type Cost } from "@/lib/costs";
 import type { Dict } from "@/lib/i18n";
 import { findMoves, raiseImpact, type Move } from "@/lib/moves";
 import {
@@ -13,7 +14,7 @@ import {
   type Extras,
   type Profile,
 } from "@/lib/profile";
-import { CHARGES, insidePrice, ITEMS, landed, REVENUE, VAT, vatIn, type ItemId, type RevenueId } from "@/lib/spending";
+import { CHARGES, insidePrice, ITEMS, landed, REVENUE, VAT, type ItemId, type RevenueId } from "@/lib/spending";
 import type { SalaryBreakdown } from "@/lib/tax-engine";
 import {
   against,
@@ -51,7 +52,7 @@ import {
 } from "@/lib/world";
 import {
   barScene,
-  blueprint,
+  riverScene,
   bubbleScene,
   columnScene,
   crowdScene,
@@ -74,7 +75,8 @@ import {
   type Duel,
   type Face,
   type Mark,
-  type Plan,
+  type Flow,
+  type Month,
   type Rect,
   type Scene,
   type Seg,
@@ -83,7 +85,7 @@ import {
 
 export type StageId = keyof Dict["stage"];
 
-/** The views, sorted into the rooms of the blueprint. The first of each is where its door leads. */
+/** The views, sorted into the rooms. The first of each is where its door leads. */
 export const ROOMS = {
   pay: ["payday", "ladder", "raise", "contract", "year"],
   tax: ["bands", "days", "budget"],
@@ -118,6 +120,8 @@ export interface Tuning {
   /** Share of take-home that goes on living */
   living: number;
   picked: string | null;
+  /** The user's own monthly costs. Until there are any, an example month */
+  costs: Cost[] | null;
   /** Share of living costs that has VAT in it */
   vatShare: number;
   /** A shop bill to look inside */
@@ -140,7 +144,8 @@ export const DEFAULT_TUNING: Tuning = {
   raise: 0.08,
   living: 0.6,
   picked: null,
-  vatShare: 0.5,
+  costs: null,
+  vatShare: 0.41,
   bill: 10_000,
   item: "phone",
   itemPrice: null,
@@ -171,10 +176,12 @@ export interface StageView {
   title: string;
   note?: string;
   legend?: Array<{ kind: DotKind; text: string }>;
-  controls?: Array<"mode" | "inflation" | "longPrices" | "group" | "taxGroup" | "measure" | "sort" | "rival" | "priority" | "level" | "place" | "offer" | "raise" | "living" | "extras" | "share" | "vatShare" | "bill" | "item" | "itemPrice" | "itemSize" | "side" | "taxRival">;
+  controls?: Array<"mode" | "inflation" | "longPrices" | "group" | "taxGroup" | "measure" | "sort" | "rival" | "priority" | "level" | "place" | "offer" | "raise" | "living" | "extras" | "share" | "bill" | "item" | "itemPrice" | "itemSize" | "side" | "taxRival" | "costs">;
   scene: (rect: Rect) => Scene;
+  /** Dots stand for rupees, so their worth can be told */
+  rupees?: boolean;
   bubbles?: (rect: Rect) => Bubble[];
-  /** Blocks of the blueprint */
+  /** The words at the end of each stream of the river */
   tiles?: (rect: Rect) => Tile[];
   /** Every country as a round flag */
   faces?: (rect: Rect) => Face[];
@@ -306,32 +313,37 @@ export function wholeTax(id: PlaceId, b: SalaryBreakdown, t: Tuning) {
   return { tax, social, vat, left: keep - vat, taken: tax + vat };
 }
 
-function plan(p: Profile, b: SalaryBreakdown, t: Tuning, today: Date | null, d: Dict): Plan {
+export const costsOf = (t: Tuning, net: number): Cost[] => t.costs ?? exampleCosts(net * t.living);
+export const costName = (c: Cost, d: Dict) => c.name ?? d.costs.kinds[c.kind];
+
+/** The other views work with the share of pay that is spent and the share of that with VAT, so both follow the costs. */
+export function settled(t: Tuning, net: number): Tuning {
+  const list = costsOf(t, net);
+  const spent = sumCosts(list);
+  return { ...t, living: t.costs ? spent / Math.max(1, net) : t.living, vatShare: spent > 0 ? list.reduce((s, c) => s + c.value * c.vat, 0) / spent : 0 };
+}
+
+/** The streams of the money river. */
+export function month(b: SalaryBreakdown, t: Tuning, d: Dict, most = 99): Month {
   const h = d.home;
-  const spent = b.netMonthly * Math.min(1, t.living);
-  const vat = vatIn(spent, t.vatShare);
-  const income = inOrder("income", b);
-  const moves = findMoves(p, t.inflation);
-  const better = TAXED.filter((c) => outcome(c, samePay(c, b.grossMonthly)).share > b.takeHomeRatio).length;
+  const flow = (id: string, kind: DotKind, name: string, value: number, sub?: string): Flow => ({ id, kind, name, value, figure: n(Math.abs(value)), sub });
+  const list = costsOf(t, b.netMonthly);
+  const costs: Flow[] = list.map((c) => ({ ...flow(c.id, "cost", costName(c, d), c.value, vatOf(c) > 0.5 ? h.hides(n(vatOf(c))) : undefined), hidden: vatOf(c) }));
+  if (costs.length > most) {
+    const rest = costs.splice(most - 1);
+    costs.push({ ...flow("more", "cost", h.more(rest.length), rest.reduce((s, c) => s + c.value, 0)), hidden: rest.reduce((s, c) => s + (c.hidden ?? 0), 0) });
+  }
+  const left = b.netMonthly - sumCosts(list);
   return {
-    earn: { title: h.earn, value: b.grossMonthly },
-    first: [
-      { to: "bands", kind: "tax", title: h.tax, value: b.apitMonthly, sub: b.apitMonthly > 0.5 ? h.of100(pct(b.effectiveTaxRate)) : d.word.taxFree },
-      ...(b.employeeEpfMonthly > 0.5 ? [{ to: "pot" as const, kind: "epf" as const, title: d.word.epf, value: b.employeeEpfMonthly, sub: h.company(n(b.totalEmployerContributionsMonthly)) }] : []),
-      ...(b.otherDeductionsMonthly > 0.5 ? [{ to: "payday" as const, kind: "other" as const, title: d.word.other, value: b.otherDeductionsMonthly }] : []),
-      { to: "payday", kind: "keep", title: h.hand, value: b.netMonthly, sub: h.of100(pct(b.takeHomeRatio)), on: true },
+    earn: flow("earn", "ink", h.earn, b.grossMonthly),
+    taken: [
+      flow("tax", "tax", h.tax, b.apitMonthly, b.apitMonthly > 0.5 ? h.of100(pct(b.effectiveTaxRate)) : d.word.taxFree),
+      ...(b.employeeEpfMonthly > 0.5 ? [flow("epf", "epf", h.epf, b.employeeEpfMonthly, h.company(n(b.totalEmployerContributionsMonthly)))] : []),
+      ...(b.otherDeductionsMonthly > 0.5 ? [flow("held", "other", d.word.other, b.otherDeductionsMonthly)] : []),
     ],
-    then: [
-      { to: "living", kind: "ink", title: h.living, value: spent - vat },
-      { to: "shop", kind: "vat", title: h.vat, value: vat, sub: h.hidden },
-      { to: "decade", kind: "keep", title: h.left, value: b.netMonthly - spent },
-    ],
-    doors: [
-      { to: "versus", art: "world", title: h.world, sub: h.worldSays(income.findIndex((o) => o.id === "LK") + 1, income.length) },
-      { to: "taxes", art: "move", title: h.moving, sub: h.movingSays(better, TAXED.length) },
-      { to: "verdict", art: "marks", title: h.fair, sub: h.fairSays, marks: [MARKS.filter((m) => m.good).length, MARKS.filter((m) => !m.good).length] },
-      { to: "moves", art: "bubbles", title: h.act, sub: moves.length ? h.actSays(rough(moves[0].value, d)) : today ? h.dates : "" },
-    ],
+    hand: flow("hand", "keep", h.hand, b.netMonthly, h.of100(pct(b.takeHomeRatio))),
+    costs,
+    left: flow("left", left < -0.5 ? "tax" : "keep", left < -0.5 ? h.shortBy : h.left, left),
   };
 }
 
@@ -351,12 +363,16 @@ export function buildStage(
   const taxed = b.apitMonthly > 0.5;
   switch (id) {
     case "home": {
-      const what = plan(p, b, t, today, d);
+      const left = b.netMonthly - sumCosts(costsOf(t, b.netMonthly));
+      // Short screens gather the last costs into one stream, so each keeps room for a finger
+      const river = (r: Rect) => riverScene(r, month(b, t, d, Math.max(2, Math.floor((r.h * 0.72) / 23) - (r.w >= 600 ? 0 : 3))));
       return {
-        title: d.home.title(n(b.grossMonthly), n(b.netMonthly)),
-        note: d.home.note,
-        tiles: (r) => blueprint(r, what, land).tiles,
-        scene: (r) => blueprint(r, what, land).scene,
+        title: left < -0.5 ? d.home.short(n(-left)) : d.home.title(n(left), n(b.grossMonthly)),
+        note: t.costs ? d.home.note : d.home.example,
+        legend: costsOf(t, b.netMonthly).some((c) => vatOf(c) > 0.5) ? [{ kind: "vat", text: d.home.hidden }] : undefined,
+        controls: ["costs"],
+        tiles: (r) => river(r).tiles,
+        scene: (r) => river(r).scene,
       };
     }
 
@@ -373,6 +389,7 @@ export function buildStage(
         note: d.shop.note,
         legend: legend(["ink", d.shop.goods], ["vat", d.shop.vat]),
         controls: ["bill", "rival"],
+        rupees: true,
         scene: (r) =>
           barScene(r, [
             { id: "here", t: "bill:LK", label: d.shop.here, cap: `${d.shop.vat} ${n(inside)}`, segs: parts(inside) },
@@ -412,7 +429,7 @@ export function buildStage(
         title: d.total.title(one(mine.taken), n((b.grossMonthly * mine.taken) / 100)),
         note: d.total.note(d.place[other], one(theirs.taken)),
         legend: legend(["tax", d.total.pay], ["vat", d.total.shop], ["epf", d.world.social], ["keep", d.total.left]),
-        controls: ["taxRival", "living", "vatShare"],
+        controls: ["taxRival", "living"],
         scene: (r) =>
           barScene(r, [
             { id: "here", t: "whole:LK", label: d.place.LK, cap: d.total.of(one(mine.taken)), segs: bar(mine) },
@@ -500,6 +517,7 @@ export function buildStage(
         title: d.payday.title(pct(b.takeHomeRatio, 0)),
         note: d.payday.note,
         controls: ["mode"],
+        rupees: true,
         scene: (r) => paydayScene(r, b, d),
       };
 
@@ -557,7 +575,8 @@ export function buildStage(
                   part("tax", s.apitMonthly, w.tax),
                 ].filter((x) => x.value > 0.05),
               };
-            })
+            }),
+            { under: d.ladder.under, over: d.ladder.over }
           ),
       };
     }
@@ -569,6 +588,7 @@ export function buildStage(
         note: d.raise.note,
         legend: legend(["keep", d.raise.gain], ["tax", w.tax, raiseImpact(p, 0.3).tax], ["epf", w.epf, b.employeeEpfMonthly], ["ghost", d.raise.lost]),
         controls: ["inflation"],
+        rupees: true,
         scene: (r) =>
           columnScene(
             r,
@@ -582,7 +602,8 @@ export function buildStage(
                 cap: `${real > 0 ? "+" : ""}${formatCompactLKR(real)}`,
                 segs: segs(["tax", up.tax, w.tax], ["epf", up.epf, w.epf], ["ghost", Math.min(lost, up.net), d.raise.lost], ["keep", real, d.raise.gain]),
               };
-            })
+            }),
+            { under: d.raise.under, over: d.raise.over }
           ),
       };
     }
@@ -595,6 +616,7 @@ export function buildStage(
         title: c.title(n(options[2].inHand - options[0].inHand)),
         note: c.note(n(cost)),
         legend: legend(["keep", c.hand], ["epf", c.savings], ["tax", w.tax, Math.max(...options.map((o) => o.tax))]),
+        rupees: true,
         scene: (r) =>
           barScene(
             r,
@@ -618,6 +640,7 @@ export function buildStage(
         title: saved > 0.5 ? d.budget.title(n(saved)) : d.budget.none,
         note: d.budget.note,
         legend: now > 0.5 ? legend(["tax", w.tax], ["keep", d.budget.back, saved]) : legend(["keep", w.taxFree]),
+        rupees: now > 0.5,
         scene: (r) =>
           barScene(r, [
             { id: "now", t: "rules:now", label: d.budget.now, cap: n(now), segs: now > 0.5 ? segs(["tax", now, w.tax]) : free },
@@ -638,6 +661,7 @@ export function buildStage(
         note: d.decade.note,
         legend: legend(["keep", d.decade.real], ["ghost", d.decade.prices]),
         controls: ["raise", "longPrices"],
+        rupees: true,
         scene: (r) =>
           columnScene(
             r,
@@ -663,6 +687,7 @@ export function buildStage(
         note: d.pot.note(rough(end.pot / Math.pow(1 + t.longPrices, POT_YEARS), d), pct(EPF_RETURN)),
         legend: legend(["epf", d.pot.paid], ["keep", d.pot.interest]),
         controls: ["raise"],
+        rupees: true,
         scene: (r) =>
           columnScene(
             r,
@@ -805,6 +830,7 @@ export function buildStage(
         note: d.worth.note,
         legend: legend(["keep", w.keep], ["tax", w.tax], ["epf", d.world.social]),
         controls: ["taxGroup", "level"],
+        rupees: true,
         scene: (r) =>
           rankScene(
             r,
@@ -883,6 +909,7 @@ export function buildStage(
         note: o.note(money(askFor(place, b.netMonthly)), money(typicalPay(place, 1))),
         legend: legend(["keep", w.keep], ["tax", w.tax], ["epf", d.world.social]),
         controls: ["place", "offer"],
+        rupees: true,
         scene: (r) =>
           barScene(r, [
             { id: "here", t: "offer:here", label: o.here, cap: o.aMonth(n(b.netMonthly)), segs: segs(["keep", b.netMonthly, w.keep], ["tax", b.apitMonthly, w.tax], ["epf", b.employeeEpfMonthly, d.world.social]) },

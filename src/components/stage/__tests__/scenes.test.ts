@@ -1,10 +1,11 @@
+import { COST_IDS, COST_KINDS, type Cost } from "@/lib/costs";
 import { describe, expect, it } from "vitest";
 import { upcomingDates } from "@/lib/dates";
 import { DEFAULT_PROFILE, salaryOf, withGross } from "@/lib/profile";
 import { DICTS, type Lang } from "@/lib/i18n";
 import { detailOf } from "../../details";
 import { DEFAULT_TUNING, buildStage, stageIds } from "../../stages";
-import { apportion, columnScene, onBall, paydayScene, stairScene, taxFreedomDate, yearScene, type Scene } from "../scenes";
+import { apportion, columnScene, onBall, paydayScene, stairScene, taxFreedomDate, yearScene, type Scene, topicAt } from "../scenes";
 
 const en = DICTS.en;
 const rect = { x: 0, y: 0, w: 800, h: 600 };
@@ -91,19 +92,8 @@ describe("three languages", () => {
             expect(view.title, id).toMatch(script[lang]);
             // Every part that can be tapped has a card, with somewhere to go from it
             const drawn = view.scene(rect);
-            // The blueprint opens views, not cards
-            if (id === "home") {
-              for (const r of [rect, { x: 0, y: 0, w: 366, h: 520 }, { x: 0, y: 0, w: 296, h: 270 }, { x: 0, y: 0, w: 800, h: 190 }]) {
-                const tiles = view.tiles!(r);
-                expect(tiles.length).toBeGreaterThan(9);
-                for (const k of tiles) {
-                  expect([k.x >= -0.5, k.y >= -0.5, k.x + k.w <= r.w + 0.5, k.y + k.h <= r.h + 0.5, k.w > 60, k.h > 24], `${k.title} ${r.w}`).not.toContain(false);
-                  expect(stageIds(p, b)).toContain(k.to);
-                }
-                for (const [i, k] of tiles.entries()) for (const o of tiles.slice(i + 1)) expect(k.x + k.w <= o.x + 0.5 || o.x + o.w <= k.x + 0.5 || k.y + k.h <= o.y + 0.5 || o.y + o.h <= k.y + 0.5).toBe(true);
-              }
-              continue;
-            }
+            // The river opens editors, not cards. See the river tests
+            if (id === "home") continue;
             const topics = new Set([...drawn.dots, ...drawn.hot, ...drawn.labels].flatMap((k) => k.t ?? []));
             expect(topics.size, `${id} can be tapped`).toBeGreaterThan(0);
             for (const topic of [...topics].slice(0, 40)) {
@@ -126,4 +116,28 @@ describe("three languages", () => {
       }
     });
   }
+});
+
+describe("the money river", () => {
+  const sizes = [rect, { x: 0, y: 0, w: 366, h: 520 }, { x: 0, y: 0, w: 296, h: 270 }, { x: 0, y: 0, w: 800, h: 190 }, { x: 0, y: 0, w: 1376, h: 620 }];
+  const many: Cost[] = COST_IDS.map((kind, i) => ({ id: kind, kind, value: 5_000 + i * 2_000, vat: COST_KINDS[kind] }));
+  it.each([60_000, 160_000, 400_000, 2_000_000])("keeps every stream on the picture and to one scale, at %i", (gross) => {
+    const p = withGross(DEFAULT_PROFILE, gross);
+    const b = salaryOf(p);
+    for (const costs of [null, [], many]) {
+      const view = buildStage("home", p, b, { ...DEFAULT_TUNING, costs }, null, en);
+      expect(view.title).not.toMatch(/NaN|undefined/);
+      for (const r of sizes) {
+        const tiles = view.tiles!(r);
+        for (const k of tiles) expect([k.x >= -0.5, k.y >= -0.5, k.x + k.w <= r.w + 0.5, k.y + k.h <= r.h + 0.5, k.w > 90, k.h > 17], `${k.name} ${r.w} ${JSON.stringify([k.x, k.y, k.w, k.h])}`).not.toContain(false);
+        for (const [i, k] of tiles.entries()) for (const o of tiles.slice(i + 1)) expect(k.x + k.w <= o.x + 0.5 || o.x + o.w <= k.x + 0.5 || k.y + k.h <= o.y + 0.5 || o.y + o.h <= k.y + 0.5, `${k.name} ${o.name} ${r.w}`).toBe(true);
+        const drawn = view.scene(r);
+        expect(drawn.shapes.map((s) => s.d).join()).not.toMatch(/NaN|Infinity/);
+        const wide = new Map(drawn.dots.flatMap((d) => (d.at === "river" ? [[d.t, d.river.width + 1.5]] : [])) as Array<[string, number]>);
+        // Tax next to EPF is the same picture as tax next to EPF in the figures
+        if (b.apitMonthly / b.grossMonthly > 0.05) expect(wide.get("flow:tax")! / wide.get("flow:epf")!).toBeCloseTo(b.apitMonthly / b.employeeEpfMonthly, 1);
+        expect(topicAt(drawn, tiles[1].x + tiles[1].w / 2, tiles[1].y + tiles[1].h / 2)).toBe(`flow:${tiles[1].id}`);
+      }
+    }
+  });
 });

@@ -4,12 +4,17 @@ A map of your money in Sri Lanka: income tax, EPF and ETF, VAT in the things you
 
 ## Getting around
 
-It opens on a **map of your money**. Each block is one part of your month, with its own figure. Tap a block to go inside.
+It opens on a **river of your money**. A month of pay comes in at the top. Tax, EPF and each of your costs flow away from it, and what is left comes out at the end. A wider stream is more money.
+
+Tap a stream to change it. The river answers at once. **Add my costs** opens the whole list, where costs can be named, added and removed. Until then the costs are examples, and the page says so. Pay and costs are kept on the device and never sent anywhere.
+
+A short guide shows the gestures on the first visit. The hand button opens it again.
 
 | To do this | Do this |
 | --- | --- |
-| Go deeper | Tap a block, then any part of the picture. A card explains it and leads on |
-| Zoom | Pinch, turn the wheel, or use the + and − buttons. Drag to move around. Zooming into a block of the map opens it |
+| Go deeper | Tap a stream and choose **See inside**, or pick a room at the top. Any part of a picture can be tapped |
+| Understand a picture | **Show me** walks through it one part at a time |
+| Zoom | Pinch, turn the wheel, or use the + and − buttons. Drag to move around. Zooming into a stream opens it |
 | Go back or forward | The arrows at the top, the browser's own buttons, or the phone's back gesture |
 | Go up | Zoom out, or press Escape. **Map** always returns to the start |
 | See the next view | Swipe, arrow keys, or **Next** |
@@ -57,7 +62,7 @@ Put a PayPal.me address or a PayPal donation link in `src/lib/support.ts`. A don
 
 | Item | Rule or source |
 | --- | --- |
-| VAT | 18%, already inside prices. The share of living costs that carries VAT is unknown for any one person. It starts at half and can be changed |
+| VAT | 18%, already inside prices. Each cost says if none, some or all of it carries VAT. "Some" counts as half. The starting levels are a guide and can be changed |
 | Goods from abroad | Sri Lanka Customs, National Imports Tariff Guide 2026, updated 3 November 2026. New goods at the general rate, with duty, cess, port levy, excise, VAT and SSCL in the guide's own order |
 | Where tax comes from | Ministry of Finance figures as a share of the economy in 2025. The report does not split 1.4 of the 15.4 |
 | VAT, health, school and import duty in other countries | `src/data/state.json`: PwC Worldwide Tax Summaries for VAT (139 countries), World Bank for the rest, each at its latest year. US import duty is left out because it has changed too much since |

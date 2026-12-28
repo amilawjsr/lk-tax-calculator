@@ -13,6 +13,7 @@ const BAR: Record<DotKind, string> = {
   keep: "bg-keep",
   tax: "bg-tax",
   vat: "bg-vat",
+  cost: "bg-cost",
   epf: "bg-epf",
   boss: "border-2 border-epf",
   other: "bg-mute",

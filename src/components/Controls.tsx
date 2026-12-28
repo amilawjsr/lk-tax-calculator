@@ -12,10 +12,10 @@ import { GroupPicker, PlacePicker } from "./Place";
 import { offerOf, offerPlace, priceOf, rival, SIDES, sizeOf, taxGroup, taxGroups, type SideId, type StageId, type StageView, type Tuning } from "./stages";
 import { Choice, MoneyInput, Slider } from "./ui";
 
-const SLIDERS = ["inflation", "longPrices", "raise", "living", "vatShare", "level", "itemSize"];
+const SLIDERS = ["inflation", "longPrices", "raise", "living", "level", "itemSize"];
 
 /** What can be changed on a view. Every change redraws the picture at once. */
-export function Controls({ d, id, list, tuning: t, profile, net, onTune, onProfile, onExtras, link }: {
+export function Controls({ d, id, list, tuning: t, profile, net, onTune, onProfile, onExtras, onCosts, link }: {
   d: Dict;
   id: StageId;
   list: NonNullable<StageView["controls"]>;
@@ -25,6 +25,7 @@ export function Controls({ d, id, list, tuning: t, profile, net, onTune, onProfi
   onTune: (patch: Partial<Tuning>) => void;
   onProfile: (p: Profile) => void;
   onExtras: () => void;
+  onCosts: () => void;
   link: () => string;
 }) {
   const one: Record<(typeof list)[number], () => React.ReactNode> = {
@@ -36,7 +37,6 @@ export function Controls({ d, id, list, tuning: t, profile, net, onTune, onProfi
     longPrices: () => <Slider label={d.ui.prices} min={0} max={20} step={0.1} value={t.longPrices * 100} display={pct(t.longPrices)} onChange={(v) => onTune({ longPrices: v / 100 })} />,
     raise: () => <Slider label={d.ui.yearlyRaise} min={0} max={25} step={0.5} value={t.raise * 100} display={pct(t.raise)} onChange={(v) => onTune({ raise: v / 100 })} />,
     living: () => <Slider label={d.ui.livingCosts} min={10} max={id === "living" ? 150 : 100} value={t.living * 100} display={formatNumber(net * t.living)} onChange={(v) => onTune({ living: v / 100 })} />,
-    vatShare: () => <Slider label={d.total.vatShare} min={0} max={100} step={5} value={t.vatShare * 100} display={pct(t.vatShare, 0)} onChange={(v) => onTune({ vatShare: v / 100 })} />,
     level: () => <Slider label={d.world.level} min={50} max={300} step={10} value={t.level * 100} display={pct(t.level, 0)} onChange={(v) => onTune({ level: v / 100 })} />,
     group: () => <GroupPicker d={d} value={t.group} onChange={(group) => onTune({ group })} />,
     taxGroup: () => <GroupPicker d={d} only={taxGroups} value={taxGroup(t)} onChange={(group) => onTune({ group })} />,
@@ -55,6 +55,11 @@ export function Controls({ d, id, list, tuning: t, profile, net, onTune, onProfi
       const z = ITEMS[t.item].size;
       return z && <Slider label={d.imports.sizes[z.unit]} min={z.min} max={z.max} step={z.step} value={sizeOf(t)} display={formatNumber(sizeOf(t))} onChange={(itemSize) => onTune({ itemSize })} />;
     },
+    costs: () => (
+      <button type="button" className="pill" onClick={onCosts}>
+        <Plus className="h-5 w-5" strokeWidth={1.75} /> {d.costs.edit}
+      </button>
+    ),
     extras: () => (
       <button type="button" className="pill" onClick={onExtras}>
         <Plus className="h-5 w-5" strokeWidth={1.75} /> {d.ui.addIncome}

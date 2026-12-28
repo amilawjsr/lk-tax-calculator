@@ -2,10 +2,9 @@ import { formatNumber, formatShortPercent } from "@/lib/formatters";
 import type { Dict } from "@/lib/i18n";
 import type { SalaryBreakdown } from "@/lib/tax-engine";
 import type { GroupId, PlaceId } from "@/lib/world";
-import type { StageId } from "../stages";
 
 /** What a dot is. The canvas maps each to a theme colour. */
-export type DotKind = "tax" | "vat" | "epf" | "other" | "keep" | "boss" | "ink" | "ghost";
+export type DotKind = "cost" | "tax" | "vat" | "epf" | "other" | "keep" | "boss" | "ink" | "ghost";
 
 /**
  * Where a dot belongs. Most sit still. A `ring` dot rolls round a tube, and a
@@ -28,6 +27,7 @@ export type DotTarget = {
     }
   | { at: "ring"; cx: number; cy: number; R: number; tube: number; a: number; b: number; r: number; kind: DotKind }
   | { at: "stream"; strand: Strand; u: number; side: number; r: number; kind: DotKind }
+  | { at: "river"; river: River; u: number; side: number; r: number; kind: DotKind }
   | { at: "globe"; ball: Ball; lon: number; lat: number; r: number; kind: DotKind });
 
 /** A ball of the world. A small one is only for show and keeps turning by itself */
@@ -61,7 +61,52 @@ export interface Strand {
   vertical: boolean;
 }
 
+/** A stream that runs straight down, then turns off to one side. `dir` 0 never turns. */
+export interface River {
+  x: number;
+  /** Where it starts, and the middle of the level part */
+  y0: number;
+  y1: number;
+  R: number;
+  dir: -1 | 0 | 1;
+  /** Where it ends */
+  x1: number;
+  width: number;
+}
+
+const riverParts = (s: River) => {
+  const down = s.y1 - s.y0 - s.R;
+  const turn = (Math.PI / 2) * s.R;
+  const along = s.dir ? Math.max(0, Math.abs(s.x1 - s.x) - s.R) : 0;
+  return { down, turn, along, all: down + turn + along };
+};
+export const riverLength = (s: River) => riverParts(s).all;
+
+/** A point `u` of the way along a stream, `o` pixels from its middle towards the inside of the bend. */
+export function riverAt(s: River, u: number, o = 0): { x: number; y: number } {
+  const { down, turn, all } = riverParts(s);
+  const way = s.dir || 1;
+  const l = u * all;
+  if (l <= down || !s.dir) return { x: s.x + way * o, y: s.y0 + l };
+  if (l <= down + turn) {
+    const a = (l - down) / s.R;
+    return { x: s.x + way * (s.R - Math.cos(a) * (s.R - o)), y: s.y1 - s.R + Math.sin(a) * (s.R - o) };
+  }
+  return { x: s.x + way * (s.R + l - down - turn), y: s.y1 - o };
+}
+
+/** The same stream, moved sideways and with another width: one thread of it */
+const thread = (s: River, o: number, width: number): River => ({ ...s, x: s.x + (s.dir || 1) * o, y1: s.dir ? s.y1 - o : s.y1, R: s.dir ? Math.max(1, s.R - o) : 0, width });
+const course = (s: River) =>
+  s.dir
+    ? `M${s.x} ${s.y0}V${s.y1 - s.R}A${s.R} ${s.R} 0 0 ${s.dir > 0 ? 0 : 1} ${s.x + s.dir * s.R} ${s.y1}H${s.x1}`
+    : `M${s.x} ${s.y0}V${s.y1}`;
+
 export interface Shape {
+  /** Stroke width. Without one, lines are 2 thick */
+  thick?: number;
+  /** Fades with its topic, as dots do */
+  t?: string;
   d: string;
   kind: DotKind;
   alpha: number;
@@ -104,6 +149,8 @@ export interface Scene {
   labels: SceneLabel[];
   shapes: Shape[];
   hot: Hot[];
+  /** How much one dot stands for */
+  per?: number;
   /** Ripples spread from here */
   pulse?: { x: number; y: number };
   /** The world, where the picture is one. Dragging turns it */
@@ -125,7 +172,7 @@ export interface Seg {
 
 const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 const DOTS = 900;
-const ORDER: DotKind[] = ["tax", "vat", "epf", "boss", "other", "ink", "ghost", "keep"];
+const ORDER: DotKind[] = ["cost", "tax", "vat", "epf", "boss", "other", "ink", "ghost", "keep"];
 
 /** Dots keep the same order in every scene, so each one travels instead of being swapped. */
 function scene(dots: DotTarget[], rest: Partial<Scene> = {}): Scene {
@@ -155,7 +202,13 @@ export function topicAt(s: Scene, x: number, y: number): string | null {
       if (q.z < 0) continue;
       far = Math.hypot(q.x - x, q.y - y) - d.r;
     } else if (d.at === "ring") far = Math.max(0, Math.hypot(d.cx + Math.cos(d.a) * d.R - x, d.cy + Math.sin(d.a) * d.R - y) - d.tube);
-    else {
+    else if (d.at === "river") {
+      far = Infinity;
+      for (let u = 0; u <= 1; u += 0.05) {
+        const q = riverAt(d.river, u);
+        far = Math.min(far, Math.max(0, Math.hypot(q.x - x, q.y - y) - d.river.width / 2 - 4));
+      }
+    } else {
       if (strands.has(d.strand)) continue;
       strands.add(d.strand);
       const { main, vertical, width } = d.strand;
@@ -284,17 +337,6 @@ export function strandAt(s: Strand, u: number): { m: number; c: number } {
   const [a, z] = second ? [1, 2] : [0, 1];
   const t = smooth(Math.min(1, Math.max(0, (m - s.main[a]) / (s.main[z] - s.main[a]))));
   return { m, c: s.cross[a] + (s.cross[z] - s.cross[a]) * t };
-}
-
-function ribbon(s: Strand): string {
-  const n = 48;
-  const edge = (side: number) =>
-    Array.from({ length: n + 1 }, (_, i) => {
-      const { m, c } = strandAt(s, i / n);
-      const across = c + (side * s.width) / 2;
-      return s.vertical ? `${across.toFixed(1)} ${m.toFixed(1)}` : `${m.toFixed(1)} ${across.toFixed(1)}`;
-    });
-  return `M${edge(-1).join("L")}L${edge(1).reverse().join("L")}Z`;
 }
 
 export interface Tread {
@@ -464,11 +506,11 @@ export interface Column {
 }
 
 /** Columns built from dots, every dot worth the same amount across the chart. */
-export function columnScene(rect: Rect, cols: Column[], opts: { every?: number; from?: number } = {}): Scene {
+export function columnScene(rect: Rect, cols: Column[], opts: { every?: number; from?: number; under?: string; over?: string } = {}): Scene {
   const totals = cols.map((c) => c.segs.reduce((s, x) => s + x.value, 0));
   const max = Math.max(...totals, 1);
-  const head = 30;
-  const h = rect.h - 34 - head;
+  const head = opts.over ? 64 : 30;
+  const h = rect.h - (opts.under ? 56 : 34) - head;
   const slot = rect.w / cols.length;
   const colW = Math.min(slot * 0.74, 110);
   const area = totals.reduce((s, t) => s + (t / max) * h * colW, 0);
@@ -507,7 +549,10 @@ export function columnScene(rect: Rect, cols: Column[], opts: { every?: number; 
     }
     if (c.t) hot.push({ t: c.t, x: cx - slot / 2, y: rect.y, w: slot, h: rect.h });
   });
-  return scene(dots, { labels, hot });
+  // What the two rows of figures are
+  if (opts.over) labels.push({ id: "over", x: rect.x, y: rect.y, align: "left", text: opts.over });
+  if (opts.under) labels.push({ id: "under", x: rect.x + rect.w / 2, y: floor + 32, text: opts.under });
+  return scene(dots, { labels, hot, per: unit });
 }
 
 /** Wide bars of dots, one under another, for comparing a few whole things. */
@@ -515,8 +560,9 @@ export function barScene(rect: Rect, rows: Column[]): Scene {
   const totals = rows.map((c) => c.segs.reduce((s, x) => s + x.value, 0));
   const max = Math.max(...totals, 1);
   const slot = rect.h / rows.length;
-  const head = 32;
-  const thick = Math.min(slot - head - 14, 120);
+  // Short screens drop the spare space before the bars get thin
+  const head = slot < 74 ? 25 : 32;
+  const thick = Math.min(slot - head - (slot < 74 ? 5 : 14), 120);
   const area = totals.reduce((s, t) => s + (t / max) * rect.w * thick, 0);
   const deep = Math.max(2, Math.round(thick / Math.sqrt(area / DOTS)));
   const pitch = thick / deep;
@@ -545,7 +591,7 @@ export function barScene(rect: Rect, rows: Column[]): Scene {
     if (c.cap) labels.push({ id: `c${c.id}`, x: rect.x + rect.w, y: top, align: "right", text: c.cap });
     if (c.t) hot.push({ t: c.t, x: rect.x, y: rect.y + i * slot, w: rect.w, h: slot });
   });
-  return scene(dots, { labels, hot });
+  return scene(dots, { labels, hot, per: unit });
 }
 
 let pen: CanvasRenderingContext2D | null = null;
@@ -895,140 +941,151 @@ export function duelScene(rect: Rect, duels: Duel[]): Scene {
   return scene(dots, { labels, hot, shapes: [{ d: `M${cx} ${top + head}V${top + head + slot * duels.length - 8}`, kind: "ghost", alpha: 0.25, stroke: true }] });
 }
 
-/** A block of the blueprint. It opens a view, zooming in from where it stands. */
-export interface Tile {
-  to: StageId;
+/** One stream of the money river, and the words at its end. */
+export interface Flow {
+  /** `earn`, `tax`, `epf`, `held`, `hand`, `left`, or a cost */
+  id: string;
+  kind: DotKind;
+  name: string;
+  value: number;
+  figure: string;
+  /** Part of it that is tax inside prices */
+  hidden?: number;
+  sub?: string;
+}
+
+/** Where the words of a stream stand on the picture. */
+export interface Tile extends Flow {
   x: number;
   y: number;
   w: number;
   h: number;
-  /** Colour of the money in it. Doors to other rooms have none */
-  kind?: DotKind;
-  title: string;
-  figure?: string;
-  sub?: string;
-  /** Room kept free on the right for the small picture */
-  pad?: number;
+  align: "left" | "right" | "center";
 }
 
-export interface Plan {
-  earn: { title: string; value: number };
-  /** Where pay goes first. The one marked `on` flows on into `then` */
-  first: Array<{ to: StageId; kind: DotKind; title: string; value: number; sub?: string; on?: boolean }>;
-  then: Array<{ to: StageId; kind: DotKind; title: string; value: number; sub?: string }>;
-  doors: Array<{ to: StageId; title: string; sub: string; art: "world" | "move" | "marks" | "bubbles"; marks?: [number, number] }>;
-}
-
-/** Splits a length by weight, while no part falls below `least`. */
-function shareOut(weights: number[], length: number, least: number): number[] {
-  const sum = weights.reduce((a, b) => a + b, 0) || 1;
-  const min = Math.min(least, length / weights.length);
-  const extra = weights.map((w) => Math.max(0, (w / sum) * length - min));
-  const all = extra.reduce((a, b) => a + b, 0) || 1;
-  return extra.map((e) => min + (e / all) * (length - min * weights.length));
+export interface Month {
+  earn: Flow;
+  /** Taken before pay arrives */
+  taken: Flow[];
+  hand: Flow;
+  costs: Flow[];
+  left: Flow;
 }
 
 /**
- * The blueprint: a month of money as a river running through blocks, with doors to
- * everything else. Tall screens flow down, wide ones flow to the right.
+ * A month of money as one river. Pay comes in at the top, as wide as it is large. Each stream
+ * leaves it in turn, and what is left runs out at the end. All widths are to the same scale.
  */
-export function blueprint(rect: Rect, plan: Plan, land: Record<string, number[]>): { tiles: Tile[]; scene: Scene } {
-  const tall = rect.w < 520 || rect.w < rect.h * 1.15;
-  const gapC = tall ? 8 : Math.min(14, rect.h * 0.03);
-  // Along the flow: earn, stream, first, stream, then
-  const unit = tall ? Math.min(1.35, rect.h / 520) : rect.w / 1300;
-  const doorSpace = tall ? 184 * unit : Math.max(230, rect.w * 0.26);
-  const M = tall ? rect.h - doorSpace : rect.w - doorSpace - Math.max(20, rect.w * 0.03);
-  const C = tall ? rect.w : rect.h;
-  const parts = tall ? [0.2, 0.12, 0.27, 0.12, 0.29] : [0.2, 0.13, 0.24, 0.13, 0.3];
-  const at = parts.map((_, i) => parts.slice(0, i).reduce((a, b) => a + b, 0) * M * (tall ? 0.965 : 1));
-  const deep = parts.map((p) => p * M * (tall ? 0.965 : 1));
-  const tile = (m: number, md: number, c: number, cd: number): Rect =>
-    tall ? { x: rect.x + c, y: rect.y + m, w: cd, h: md } : { x: rect.x + m, y: rect.y + c, w: md, h: cd };
-  const money = (v: number) => formatNumber(v);
+export function riverScene(rect: Rect, m: Month): { tiles: Tile[]; scene: Scene } {
+  const wide = rect.w >= 600;
+  const short = rect.h < 300;
+  const earnH = Math.max(28, Math.min(wide ? 84 : 64, rect.h * 0.13));
+  const lastH = Math.max(32, Math.min(wide ? 96 : 72, rect.h * 0.15));
+  const top = rect.y + earnH;
+  const room = rect.h - earnH - lastH;
+  // A narrow screen has one side for words, so everything leaves the river in one line
+  const lines: Array<{ dir: -1 | 1; list: Flow[] }> = wide
+    ? [{ dir: -1, list: [...m.taken, m.hand] }, { dir: 1, list: m.costs }]
+    : [{ dir: 1, list: [...m.taken, m.hand, ...m.costs] }];
+  const spent = m.costs.reduce((s, c) => s + c.value, 0);
+  const taken = m.taken.reduce((s, c) => s + c.value, 0);
+  // Costs above take-home are squeezed into it
+  const fit = Math.min(1, m.hand.value / Math.max(1, spent));
+  const amount = (f: Flow) => (f.id === "hand" ? 0 : m.costs.includes(f) ? f.value * fit : f.value);
+  const total = taken + m.hand.value || 1;
+  const gap = short ? 8 : 16;
+  const least = (n: number) => Math.min(room / n, wide ? 64 : 46);
+  const need = (list: Flow[], scale: number) => list.reduce((s, f) => s + Math.max(least(list.length), amount(f) * scale + gap), 0);
+  let W = Math.min(wide ? 420 : 200, rect.w * (wide ? 0.32 : 0.46));
+  while (W > 40 && (lines.some((l) => l.list.length > 0 && need(l.list, W / total) > room + 1) || (!wide && ((m.left.value * W) / total) > lastH * 0.92))) W -= 3;
+  const scale = W / total;
+  const x0 = wide ? rect.x + rect.w / 2 - W / 2 : rect.x;
+  const run = wide ? Math.min(190, rect.w * 0.12) : 24;
 
-  const tiles: Tile[] = [{ to: "payday", kind: "ink", title: plan.earn.title, figure: money(plan.earn.value), ...tile(at[0], deep[0], 0, C) }];
-  const column = (list: Array<{ value: number }>, least: number) => {
-    const size = shareOut(list.map((k) => k.value), C - gapC * (list.length - 1), least);
-    let c = 0;
-    return size.map((s) => {
-      const from = c;
-      c += s + gapC;
-      return { from, size: s, mid: from + s / 2 };
-    });
-  };
-  const one = column(plan.first, tall ? Math.min(96, C * 0.27) : C * 0.24);
-  const two = column(plan.then, tall ? Math.min(104, C * 0.29) : C * 0.25);
-  plan.first.forEach((k, i) => tiles.push({ to: k.to, kind: k.kind, title: k.title, figure: money(k.value), sub: k.sub, ...tile(at[2], deep[2], one[i].from, one[i].size) }));
-  plan.then.forEach((k, i) => tiles.push({ to: k.to, kind: k.kind, title: k.title, figure: money(k.value), sub: k.sub, ...tile(at[4], deep[4], two[i].from, two[i].size) }));
-
-  const strands: Strand[] = [];
-  const m0 = tall ? rect.y : rect.x;
-  const c0 = tall ? rect.x : rect.y;
-  const flow = (list: Array<{ kind: DotKind; value: number }>, ends: typeof one, from: { from: number; size: number }, a: number, z: number) => {
-    const sum = list.reduce((s, k) => s + k.value, 0) || 1;
-    const scale = Math.min((from.size * 0.8) / sum, ...list.map((k, i) => (k.value > 0 ? (ends[i].size * 0.86) / k.value : Infinity)));
-    let c = from.from + (from.size - sum * scale) / 2;
-    list.forEach((k, i) => {
-      const width = k.value * scale;
-      if (width > 0.4) strands.push({ kind: k.kind, main: [m0 + a, m0 + z, m0 + z + 0.01], cross: [c0 + c + width / 2, c0 + ends[i].mid, c0 + ends[i].mid], width: Math.max(2, width), vertical: tall });
-      c += width;
-    });
-  };
-  flow(plan.first, one, { from: 0, size: C }, at[0] + deep[0] + 3, at[2] - 3);
-  const on = plan.first.findIndex((k) => k.on);
-  if (on >= 0) flow(plan.then, two, one[on], at[2] + deep[2] + 3, at[4] - 3);
-
+  const tiles: Tile[] = [];
   const dots: DotTarget[] = [];
   const shapes: Shape[] = [];
-  const area = strands.map((s) => s.width * (s.main[2] - s.main[0]));
-  const counts = apportion(area, Math.min(620, Math.round(area.reduce((a, b) => a + b, 0) / 34)));
-  strands.forEach((strand, i) => {
-    shapes.push({ d: ribbon(strand), kind: strand.kind, alpha: 0.2 });
-    for (let j = 0; j < counts[i]; j++) {
-      dots.push({ at: "stream", strand, u: (j * 0.61803) % 1, side: ((j * 0.7548) % 1) - 0.5, r: tall ? 1.7 : 2.1, kind: strand.kind });
+  const hot: Hot[] = [];
+  const streams: Array<{ river: River; kind: DotKind; t: string }> = [];
+  /** Nested soft strokes, brightest in the middle, so a flat line reads as a round tube of light */
+  const glass = (river: River, kind: DotKind, t: string) => {
+    const w = river.width;
+    const line = (width: number, alpha: number, o = 0, k = kind) => shapes.push({ d: course(o ? thread(river, o, w) : river), kind: k, alpha, stroke: true, thick: width, t });
+    if (w < 5) return line(w, 0.6);
+    for (const [part, alpha] of [[1, 0.24], [0.86, 0.12], [0.7, 0.12], [0.52, 0.12], [0.34, 0.12]]) line(w * part, alpha);
+    if (w > 9) line(Math.min(2.4, w * 0.08), 0.4, w * 0.36, "ink");
+  };
+  /** A bright bar across the end of a stream */
+  const cap = (kind: DotKind, t: string, x1: number, y1: number, x2: number, y2: number) => shapes.push({ d: `M${x1} ${y1}L${x2} ${y2}`, kind, alpha: 1, stroke: true, thick: 5, t });
+  const pour = (f: Flow, river: River) => {
+    const t = `flow:${f.id}`;
+    const inside = f.hidden && f.value ? (river.width * f.hidden) / f.value : 0;
+    glass(river, f.kind, t);
+    streams.push({ river, kind: f.kind, t });
+    if (inside > 0.4) {
+      const lace = thread(river, -(river.width - inside) / 2, Math.max(1.6, inside));
+      shapes.push({ d: course(lace), kind: "vat", alpha: 0.95, stroke: true, thick: lace.width, t });
     }
-  });
+    const half = river.width / 2;
+    if (river.dir) cap(f.kind, t, river.x1, river.y1 - half, river.x1, river.y1 + half);
+    else cap(f.kind, t, river.x - half, river.y1, river.x + half, river.y1);
+  };
 
-  // Doors to the other rooms, each with a small picture of what is behind it
-  const cols = tall ? 2 : 1;
-  const rows = Math.ceil(plan.doors.length / cols);
-  const gapD = tall ? 8 : gapC;
-  const dw = ((tall ? rect.w : doorSpace) - gapD * (cols - 1)) / cols;
-  const dh = ((tall ? doorSpace : rect.h) - gapD * (rows - 1)) / rows;
-  const dx0 = tall ? rect.x : rect.x + rect.w - doorSpace;
-  const dy0 = tall ? rect.y + rect.h - doorSpace : rect.y;
-  plan.doors.forEach((k, i) => {
-    const x = dx0 + (i % cols) * (dw + gapD);
-    const y = dy0 + Math.floor(i / cols) * (dh + gapD);
-    const R = Math.min(dh * 0.36, dw * (tall ? 0.115 : 0.15));
-    tiles.push({ to: k.to, title: k.title, sub: k.sub, x, y, w: dw, h: dh, pad: R < 12 ? 0 : R * 2 + dh * 0.13 });
-    const [cx, cy] = [x + dw - R - dh * 0.13, y + dh / 2];
-    if (R < 12) return;
-    if (k.art === "world") {
-      const ball: Ball = { cx, cy, R, small: true };
-      for (const [id, spots] of Object.entries(land)) {
-        for (let j = 0; j < spots.length; j += id === "LK" ? 2 : 8) {
-          dots.push({ at: "globe", ball, lon: spots[j], lat: spots[j + 1], r: id === "LK" ? 3 : Math.max(0.9, R * 0.045), kind: id === "LK" ? "keep" : "other" });
-        }
+  let [from, to] = [x0, x0 + W];
+  for (const { dir, list } of lines) {
+    if (!list.length) continue;
+    const spare = room - need(list, scale);
+    let y = top;
+    for (const f of list) {
+      const w = amount(f) * scale;
+      const h = Math.max(least(list.length), w + gap) + spare / list.length;
+      const mid = y + h / 2;
+      const edge = dir > 0 ? x0 + W + run : x0 - run;
+      if (w > 0.2) {
+        const x = dir > 0 ? to - w / 2 : from + w / 2;
+        if (dir > 0) to -= w;
+        else from += w;
+        pour(f, { x, y0: top, y1: mid, R: Math.max(1, Math.min(w / 2 + (short ? 5 : 12), mid - top)), dir, x1: edge, width: Math.max(1.2, w - 1.5) });
       }
-    } else if (k.art === "move") {
-      const strand: Strand = { kind: "keep", main: [cx - R, cx + R, cx + R + 0.01], cross: [cy + R * 0.55, cy - R * 0.55, cy - R * 0.55], width: 5, vertical: false };
-      for (let j = 0; j < 16; j++) dots.push({ at: "stream", strand, u: j / 16, side: 0, r: 1.8, kind: "ink" });
-      dots.push({ at: "spot", x: cx - R, y: cy + R * 0.55, r: R * 0.24, kind: "keep" }, { at: "spot", x: cx + R, y: cy - R * 0.55, r: R * 0.24, kind: "epf" });
-    } else if (k.art === "marks") {
-      const [good, bad] = k.marks ?? [0, 0];
-      const step = (R * 2) / Math.max(good, bad);
-      for (let j = 0; j < good; j++) dots.push({ at: "spot", x: cx - R + (j + 0.5) * step, y: cy - step * 0.5, r: step * 0.36, kind: "keep" });
-      for (let j = 0; j < bad; j++) dots.push({ at: "spot", x: cx - R + (j + 0.5) * step, y: cy + step * 0.5, r: step * 0.36, kind: "tax" });
-    } else {
-      [[-0.42, 0.1, 0.52], [0.5, -0.42, 0.36], [0.42, 0.52, 0.26]].forEach(([px, py, r], n) => {
-        const all = Math.max(14, Math.round((r * R * Math.PI * 2) / 4.2));
-        for (let j = 0; j < all; j++) dots.push({ at: "spot", x: cx + (px + Math.cos((j / all) * Math.PI * 2) * r) * R, y: cy + (py + Math.sin((j / all) * Math.PI * 2) * r) * R, r: 1.3, kind: (["keep", "epf", "ink"] as const)[n] });
-      });
+      const space = wide ? Math.min(300, x0 - rect.x - run - 10) : rect.x + rect.w - edge - 10;
+      const tile: Tile = { ...f, align: dir > 0 ? "left" : "right", x: dir > 0 ? edge + 10 : edge - 10 - space, y, w: space, h };
+      tiles.push(tile);
+      hot.push({ t: `flow:${f.id}`, x: Math.min(tile.x, edge - (dir > 0 ? run : 0)), y, w: space + run + 10, h });
+      y += h;
+    }
+  }
+
+  // What is left runs out at the end
+  const end = rect.y + rect.h - lastH / 2;
+  const w = Math.max(0, to - from);
+  if (w > 0.6 && m.left.value > 0) {
+    const x = (from + to) / 2;
+    pour(m.left, wide ? { x, y0: top, y1: rect.y + rect.h - lastH, R: 0, dir: 0, x1: x, width: w - 1.5 } : { x, y0: top, y1: end, R: Math.min(w / 2 + 10, end - top), dir: 1, x1: x0 + W + run, width: w - 1.5 });
+  }
+  const last: Tile = wide
+    ? { ...m.left, align: "center", x: rect.x + rect.w / 2 - 200, y: rect.y + rect.h - lastH, w: 400, h: lastH }
+    : { ...m.left, align: "left", x: x0 + W + run + 10, y: rect.y + rect.h - lastH, w: rect.w - W - run - 10, h: lastH };
+  tiles.push(last);
+  hot.push({ t: "flow:left", x: last.x, y: last.y, w: last.w, h: last.h });
+  tiles.unshift({ ...m.earn, align: wide ? "center" : "left", x: wide ? rect.x + rect.w / 2 - 200 : rect.x, y: rect.y, w: wide ? 400 : rect.w, h: earnH - 10 });
+  hot.push({ t: "flow:earn", x: tiles[0].x, y: rect.y, w: tiles[0].w, h: earnH });
+
+  // Across the top, one bar for all of the pay, cut into what is taken and what reaches you
+  let at = wide ? x0 : x0 + W;
+  for (const f of [...m.taken, m.hand]) {
+    const w = f.value * scale * (wide ? 1 : -1);
+    if (Math.abs(w) > 1) cap(f.kind, `flow:${f.id}`, at + Math.sign(w), top - 5, at + w - Math.sign(w), top - 5);
+    at += w;
+  }
+
+  const counts = apportion(streams.map((s) => Math.sqrt(s.river.width) * riverLength(s.river)), wide ? 760 : 520);
+  streams.forEach(({ river, kind, t }, i) => {
+    for (let j = 0; j < counts[i]; j++) {
+      const side = ((j * 0.7548) % 1) - 0.5;
+      dots.push({ at: "river", river, u: (j * 0.61803) % 1, side: side * 0.86, r: Math.min(river.width * 0.4, (wide ? 1.5 : 1.2) + ((j * 0.377) % 1) * (wide ? 1.8 : 1.3)), kind, t });
     }
   });
-  return { tiles, scene: scene(dots, { shapes }) };
+  return { tiles, scene: scene(dots, { shapes, hot }) };
 }
 
 /** The world as a ball of dots you can turn. Every country with a figure opens with a tap. */
