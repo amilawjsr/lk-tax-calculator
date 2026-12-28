@@ -54,7 +54,7 @@ export function tellOf(id: string, p: Profile, b: SalaryBreakdown, costs: Cost[]
   return vat > 0.5 ? say.cost(n(vat)) : say.noVat;
 }
 
-const INSIDE: Record<string, StageId> = { earn: "payday", tax: "bands", epf: "pot", held: "payday", hand: "living", left: "decade" };
+const INSIDE: Record<string, StageId> = { earn: "payday", tax: "bands", epf: "pot", held: "payday", hand: "living", left: "still" };
 
 /** Changes one stream while the river answers behind it. */
 export function StreamEditor({ d, tile, profile, salary, costs, onProfile, onCosts, onExtras, onGo, onAdd, onClose }: {

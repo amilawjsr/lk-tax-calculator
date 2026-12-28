@@ -24,6 +24,15 @@ interface PlaceData {
   workYear?: number;
   /** Average pay of employees in Sri Lanka, a month */
   usual?: number;
+  /** The lowest legal pay, a month, in local money, and its year */
+  min?: number;
+  minYear?: number;
+  /** Average pay a month from the ILO, for countries without tax rules here */
+  avg?: number;
+  avgYear?: number;
+  /** Out of 100 people past pension age, how many get a pension. Out of 100 without work, how many get help. What a compulsory pension
+   * comes to, % of pay after tax, after a whole working life, and the age it starts for those who begin work now */
+  old?: { pension?: number; year?: number; jobless?: number; keeps?: number; age?: number };
   /** Everything produced in a year, shared out equally, in dollars that buy the same everywhere */
   income: number;
   /** Average yearly pay before tax, in local money */

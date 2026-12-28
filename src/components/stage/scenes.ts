@@ -598,7 +598,7 @@ export function barScene(rect: Rect, rows: Column[]): Scene {
   const slot = rect.h / rows.length;
   // Short screens drop the spare space before the bars get thin
   const head = slot < 74 ? 25 : 32;
-  const thick = Math.min(slot - head - (slot < 74 ? 5 : 14), 120);
+  const thick = Math.max(5, Math.min(slot - head - (slot < 74 ? 5 : 14), 120));
   const area = totals.reduce((s, t) => s + (t / max) * rect.w * thick, 0);
   const deep = Math.max(2, Math.round(thick / Math.sqrt(area / DOTS)));
   const pitch = thick / deep;
@@ -623,7 +623,10 @@ export function barScene(rect: Rect, rows: Column[]): Scene {
         });
       }
     });
-    labels.push({ id: `l${c.id}`, x: rect.x, y: top, align: "left", text: c.label, strong: true, t: c.t });
+    let name = c.label;
+    const free = rect.w - (c.cap ? textWidth(c.cap) + 10 : 0);
+    while (name.length > 3 && textWidth(name) > free) name = `${name.replace(/…$/, "").slice(0, -1).trimEnd()}…`;
+    labels.push({ id: `l${c.id}`, x: rect.x, y: top, align: "left", text: name, strong: true, t: c.t });
     if (c.cap) labels.push({ id: `c${c.id}`, x: rect.x + rect.w, y: top, align: "right", text: c.cap });
     if (c.t) hot.push({ t: c.t, x: rect.x, y: rect.y + i * slot, w: rect.w, h: slot });
   });

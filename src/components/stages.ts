@@ -2,8 +2,9 @@ import land from "@/data/globe.json";
 import { upcomingDates } from "@/lib/dates";
 import { formatCompactLKR, formatNumber as n, formatShortPercent as pct } from "@/lib/formatters";
 import { exampleCosts, sumCosts, vatOf, type Cost } from "@/lib/costs";
-import { asLife, byLife, comparePaths, DEFAULT_PLAN, liveAbroad, projectPlan, realOf, runsOut, type Ahead, type Life, type Plan, type PlanYear } from "@/lib/future";
+import { asLife, byLife, comparePaths, DEFAULT_PLAN, liveAbroad, outgrown, projectPlan, realOf, runsOut, standStill, type Ahead, type Life, type Plan, type PlanYear } from "@/lib/future";
 import type { Dict } from "@/lib/i18n";
+import { CHOICES, needsThere, standing, waysAhead, type ChoiceId, type Needs } from "@/lib/moving";
 import { findMoves, isRaise, raiseImpact, type Move } from "@/lib/moves";
 import {
   breakEvenRaise,
@@ -19,9 +20,7 @@ import { CHARGES, insidePrice, ITEMS, landed, REVENUE, VAT, type ItemId, type Re
 import type { SalaryBreakdown } from "@/lib/tax-engine";
 import {
   against,
-  askFor,
-  atTheBank,
-  country,
+  costsAbroad,
   home,
   incomeOf,
   keptShare,
@@ -35,8 +34,8 @@ import {
   PEER_IDS,
   priceYears,
   pricesAhead,
+  priced,
   pricesNow,
-  rankPlaces,
   REGION_IDS,
   guessWork,
   samePay,
@@ -48,12 +47,12 @@ import {
   taxed,
   taxedMembers,
   typicalPay,
+  WORLD,
   type CountryId,
   type GroupId,
   type Measure,
-  type Outcome,
+  type Part,
   type PlaceId,
-  type Priority,
 } from "@/lib/world";
 import { creep, fundWorth, LAW_NOW, nextHundred, oneOrTwo, underLaws, WORKDAYS, workFor } from "@/lib/truths";
 import {
@@ -90,20 +89,20 @@ import {
 
 export type StageId = keyof Dict["stage"];
 
-/** The views, sorted into the rooms. The first of each is where its door leads. */
+/** The views, sorted into the rooms. The first of each is where its door leads. The first room is the story: where you are heading, and what to do. */
 export const ROOMS = {
-  pay: ["payday", "ladder", "raise", "contract", "year"],
+  future: ["still", "future", "ppp", "need", "away", "choose"],
+  pay: ["payday", "ladder", "raise", "contract", "paths", "year"],
   tax: ["bands", "days", "budget"],
-  future: ["future", "paths", "away"],
-  savings: ["pot", "decade"],
+  savings: ["pot", "fund"],
   spending: ["living", "shop", "import", "total"],
-  hidden: ["next", "laws", "creep", "fund", "couple", "work"],
-  world: ["versus", "globe", "crowd", "groups", "members", "prices"],
-  moving: ["taxes", "worth", "best", "offer"],
+  hidden: ["next", "laws", "creep", "couple", "work"],
+  world: ["versus", "taxes", "globe", "crowd", "groups", "members", "prices"],
   fair: ["verdict", "state"],
   act: ["moves", "dates"],
 } satisfies Record<string, StageId[]>;
 export type RoomId = keyof typeof ROOMS;
+export const STORY: StageId[] = ROOMS.future;
 export const ROOM_IDS = Object.keys(ROOMS) as RoomId[];
 export const roomOf = (id: StageId) => ROOM_IDS.find((r) => (ROOMS[r] as StageId[]).includes(id));
 
@@ -117,15 +116,14 @@ export interface Tuning {
   group: GroupId;
   sort: "regions" | "peers";
   measure: Measure;
-  priority: Priority;
-  /** Pay abroad, against the average there */
-  level: number;
   place: PlaceId;
   /** Which state stands for the United States */
   usState: UsStateId;
-  /** A yearly offer in local money. Until one is typed, the average there */
+  /** A yearly offer in local money. Until one is typed, the usual pay there */
   offer: number | null;
   raise: number;
+  /** How much more a new job in Sri Lanka would pay */
+  hike: number;
   /** Share of take-home that goes on living */
   living: number;
   /** A second country next to the year of work */
@@ -152,13 +150,14 @@ export interface Tuning {
 }
 
 /** What two countries are compared on, a few things at a time */
-export const SIDES = { pay: ["income", "tax"], shop: ["now", "ahead", "vat", "duty"], state: ["health", "school"] } satisfies Record<string, Question["id"][]>;
+export const SIDES = { pay: ["income", "tax"], shop: ["now", "ahead", "vat", "duty"], state: ["health", "school", "pension"] } satisfies Record<string, Question["id"][]>;
 export type SideId = keyof typeof SIDES;
 
 export const DEFAULT_TUNING: Tuning = {
   inflation: pricesNow("LK").rate / 100,
   longPrices: Number((pricesAhead("LK") / 100).toFixed(3)),
   raise: 0.08,
+  hike: 0.2,
   living: 0.6,
   beside: false,
   costs: null,
@@ -171,8 +170,6 @@ export const DEFAULT_TUNING: Tuning = {
   group: "south",
   sort: "regions",
   measure: "income",
-  priority: "balanced",
-  level: 1,
   place: "LK",
   usState: usState(),
   offer: null,
@@ -191,14 +188,19 @@ export const taxGroups = [...PEER_IDS, ...REGION_IDS].filter((g) => taxedMembers
 export const taxGroup = (t: Tuning): GroupId => (taxGroups.includes(t.group) ? t.group : "popular");
 export const priceOf = (t: Tuning) => t.itemPrice ?? ITEMS[t.item].price;
 export const sizeOf = (t: Tuning) => t.itemSize ?? ITEMS[t.item].size?.start ?? 0;
-export const offerOf = (t: Tuning) => t.offer ?? Math.round(typicalPay(offerPlace(t), 1));
+/** The country the move is about. It can be any, with or without tax rules */
+export const target = (t: Tuning): PlaceId => (t.place === "LK" || !priced(t.place) ? "AU" : t.place);
+/** Which country a view's country button is about */
+export const placeOn = (id: StageId, t: Tuning): PlaceId => (id === "prices" ? t.place : id === "ppp" || id === "need" ? target(t) : offerPlace(t));
+/** Yearly pay there: the offer if one was typed, or else what is usual for the user's work */
+export const offerOf = (p: Profile, t: Tuning, id: CountryId = offerPlace(t)) => (id === t.place && t.offer) || Math.round(typicalPay(id, t.skill, workOf(p, t)));
 
 export interface StageView {
   /** `*stars*` mark the bold part */
   title: string;
   note?: string;
   legend?: Array<{ kind: DotKind; text: string }>;
-  controls?: Array<"mode" | "inflation" | "longPrices" | "group" | "taxGroup" | "lifeGroup" | "work" | "skill" | "ahead" | "measure" | "sort" | "rival" | "priority" | "level" | "place" | "offer" | "raise" | "living" | "extras" | "share" | "bill" | "item" | "itemPrice" | "itemSize" | "side" | "taxRival" | "costs" | "plan" | "years" | "report" | "beside">;
+  controls?: Array<"mode" | "inflation" | "longPrices" | "group" | "taxGroup" | "lifeGroup" | "work" | "skill" | "ahead" | "measure" | "sort" | "rival" | "hike" | "place" | "offer" | "raise" | "living" | "extras" | "share" | "bill" | "item" | "itemPrice" | "itemSize" | "side" | "taxRival" | "costs" | "plan" | "years" | "report" | "beside">;
   scene: (rect: Rect) => Scene;
   /** Dots stand for rupees, so their worth can be told */
   rupees?: boolean;
@@ -230,9 +232,41 @@ export const workOf = (p: Profile, t: Tuning): Work => t.work ?? guessWork(salar
 export function livesAhead(p: Profile, costs: Cost[], t: Tuning, group: GroupId = t.lifeGroup): Life[] {
   const { years } = t.plan;
   const mine = realOf(projectPlan(p, costs, t.plan, aheadOf(t), years)[years]);
-  const work = workOf(p, t);
-  return [asLife("LK", mine.cash, mine.pot, mine.all, years), ...taxedMembers(group).map((c) => liveAbroad(c, typicalPay(c, t.skill, work), p, costs, t.plan, aheadOf(t), years))].sort(byLife);
+  return [asLife("LK", mine.cash, mine.pot, mine.all, years), ...taxedMembers(group).map((c) => liveAbroad(c, offerOf(p, t, c), p, costs, t.plan, aheadOf(t), years))].sort(byLife);
 }
+
+export const needsOf = (id: PlaceId, p: Profile, b: SalaryBreakdown, t: Tuning): Needs => needsThere(id, p, costsOf(t, b.netMonthly), t.plan, aheadOf(t), workOf(p, t), t.skill);
+/** What stands on the ladder of pay in a country: what you need in one colour, what is paid in others */
+export const NEEDS = ["cover", "same", "beat", "lowest", "average", "usual"] as const;
+export type NeedId = (typeof NEEDS)[number];
+/** The pay a user can expect there, before tax, where we know its tax rules */
+export const expected = (id: PlaceId, p: Profile, t: Tuning) => (taxed(id) ? offerOf(p, t, id) : null);
+export const needName = (k: NeedId, t: Tuning, id: PlaceId, d: Dict) => (k === "beat" ? d.need.bars.beat(t.plan.years) : k === "usual" && t.offer && id === t.place ? d.need.bars.offer : d.need.bars[k]);
+export function needRows(id: PlaceId, p: Profile, b: SalaryBreakdown, t: Tuning): Array<{ id: NeedId; value: number; kind: DotKind }> {
+  const o = needsOf(id, p, b, t);
+  const usual = expected(id, p, t);
+  const worth: Record<NeedId, number | null> = { ...o, beat: o.beat !== null && o.beat > o.cover ? o.beat : null, usual };
+  return NEEDS.flatMap((k) => {
+    const value = worth[k];
+    return value === null ? [] : [{ id: k, value, kind: (k === "usual" ? (value >= o.ask ? "keep" : "tax") : k === "lowest" || k === "average" ? "other" : "ink") as DotKind }];
+  }).sort((x, y) => x.value - y.value);
+}
+/** Local money, as exact as a comparison gets */
+export const localMoney = (id: PlaceId, v: number) => `${WORLD.places[id].currency}\u00a0${n(roundTo3(v))}`;
+
+/** The four ways ahead, to the chosen country */
+export const waysOf = (p: Profile, b: SalaryBreakdown, t: Tuning) => waysAhead(p, costsOf(t, b.netMonthly), t.plan, aheadOf(t), offerPlace(t), offerOf(p, t), t.hike);
+export const wayName = (id: ChoiceId, t: Tuning, d: Dict) =>
+  id === "stay" ? d.choose.ways.stay(pct(t.raise)) : id === "jump" ? d.choose.ways.jump(pct(t.hike, 0)) : id === "away" ? d.choose.ways.away(d.place[offerPlace(t)]) : d.choose.ways.still;
+/** Everything a life would be short of by the end */
+export const missingIn = (l: Life, years: number) => l.short * years * 12;
+
+/** The kinds of spending priced on their own, and everything together */
+export const BASKET = ["all", "housing", "food", "transport", "phone", "fun"] as const;
+export type BasketId = (typeof BASKET)[number];
+/** What 100 rupees of each costs there, leaving out what nobody has priced */
+export const basket = (id: PlaceId) =>
+  BASKET.flatMap((k) => (k === "all" || (WORLD.countries[id].parts?.[k] && WORLD.countries.LK.parts?.[k]) ? [{ id: k, v: costsAbroad(id, k === "all" ? undefined : (k as Part)) }] : []));
 
 /** Two figures are all that a guess this far ahead can bear */
 const about = (v: number) => (v >= 999_500 ? `${Number((v / 1e6).toPrecision(2))}M` : `${Number((v / 1e3).toPrecision(2))}k`);
@@ -281,7 +315,7 @@ export function priceTrail(place: PlaceId) {
 }
 
 export interface Question {
-  id: "income" | "tax" | "now" | "ahead" | "vat" | "duty" | "health" | "school";
+  id: "income" | "tax" | "now" | "ahead" | "vat" | "duty" | "health" | "school" | "pension";
   by: Measure;
   title: string;
   theirs: number;
@@ -301,7 +335,7 @@ export function questions(other: PlaceId, b: SalaryBreakdown, d: Dict): Question
     ["tax", "tax", keptShare(other, b), keptShare("LK", b)],
     ["now", "prices", pricesNow(other).rate, pricesNow("LK").rate],
     ["ahead", "prices", pricesAhead(other), pricesAhead("LK")],
-    ...(["vat", "duty", "health", "school"] as const).map((m) => [m, m, measure(other, m, b), measure("LK", m, b)] as (typeof list)[number]),
+    ...(["vat", "duty", "health", "school", "pension"] as const).map((m) => [m, m, measure(other, m, b), measure("LK", m, b)] as (typeof list)[number]),
   ];
   return list.flatMap(([id, by, theirs, mine]) => {
     if (theirs === null || mine === null) return [];
@@ -312,6 +346,8 @@ export function questions(other: PlaceId, b: SalaryBreakdown, d: Dict): Question
     const says =
       by === "prices"
         ? say.prices(n100(theirs), n100(mine))
+        : by === "pension"
+          ? say.pension(theirs.toFixed(0), mine.toFixed(0))
         : verdict === 0
           ? d.world.same
           : by === "income"
@@ -859,30 +895,109 @@ export function buildStage(
       };
     }
 
-    case "decade": {
-      const points = projectHorizon(p, {
-        raise: t.raise, inflation: t.longPrices, switchYear: null, switchBump: 0, epfReturn: EPF_RETURN, livingCosts: 0,
-      });
-      const change = points[points.length - 1].real / Math.max(1, b.netMonthly) - 1;
-      const size = pct(Math.abs(change), 0);
-      const from = today ? today.getFullYear() : 0;
+    case "still": {
+      const list = standStill(p, costsOf(t, b.netMonthly), t.plan, t.longPrices);
+      const { years } = t.plan;
+      const v = d.still;
+      const label = (k: number) => (today ? String(today.getFullYear() + k) : `+${k}`);
+      const out = outgrown(list);
+      const start = list[0].buys;
       return {
-        title: Math.abs(change) < 0.015 ? d.decade.same : change > 0 ? d.decade.more(size) : d.decade.less(size),
-        note: d.decade.note,
-        legend: legend(["keep", d.decade.real], ["ghost", d.decade.prices]),
-        controls: ["raise", "longPrices"],
+        title: out === 0 ? v.now : out !== null ? v.out(label(out)) : v.less(pct(1 - list[years].buys / start, 0), years),
+        note: v.note(pct(t.longPrices)),
+        legend: legend(["cost", v.costs], ["keep", v.left], ["tax", v.missing, list[20].costs - list[20].buys], ["ghost", v.eaten]),
+        controls: ["longPrices"],
         rupees: true,
         scene: (r) =>
           columnScene(
             r,
-            points.map((q) => ({
-              id: String(q.year),
-              t: `ahead:${q.year}`,
-              label: from ? String(from + q.year) : `+${q.year}`,
-              cap: q.year === 0 || q.year === 10 ? formatCompactLKR(q.net) : undefined,
-              segs: segs(["keep", Math.min(q.real, q.net), d.decade.real], ["ghost", q.net - q.real, d.decade.prices]),
-            })),
-            { every: 5 }
+            [0, 5, 10, 15, 20].map((k) => {
+              const y = list[k];
+              const missing = Math.max(0, y.costs - y.buys);
+              return {
+                id: String(k),
+                t: `still:${k}`,
+                label: label(k),
+                mine: k === 0,
+                cap: formatCompactLKR(Math.round(y.buys)),
+                segs: segs(["cost", Math.min(y.costs, y.buys), v.costs], ["tax", missing, v.missing], ["keep", y.buys - y.costs, v.left], ["ghost", start - y.buys - missing, v.eaten]),
+              };
+            })
+          ),
+      };
+    }
+
+    case "ppp": {
+      const place = target(t);
+      const rows = basket(place);
+      return {
+        title: d.ppp.title(d.place[place], n(rows[0].v)),
+        note: d.ppp.note,
+        legend: legend(["ink", d.place.LK, Math.max(...rows.map((o) => o.v)) - 100], ["tax", d.ppp.dear, Math.max(...rows.map((o) => o.v)) - 100], ["keep", d.ppp.cheap, 100 - Math.min(...rows.map((o) => o.v))]),
+        controls: ["place"],
+        // A low picture keeps the first few, each still wide enough to touch
+        scene: (r) =>
+          barScene(
+            r,
+            rows.slice(0, Math.max(2, Math.floor(r.h / 40))).map((o) => ({
+              id: o.id,
+              t: `basket:${o.id}`,
+              label: o.id === "all" ? d.ppp.all : d.ppp.parts[o.id],
+              cap: n(o.v),
+              segs: o.v > 100 ? segs(["ink", 100, d.place.LK], ["tax", o.v - 100, d.ppp.dear]) : segs(["keep", o.v, d.ppp.cheap], ["ghost", 100 - o.v, d.place.LK]),
+            }))
+          ),
+      };
+    }
+
+    case "need": {
+      const place = target(t);
+      const o = needsOf(place, p, b, t);
+      const v = d.need;
+      const rows = needRows(place, p, b, t);
+      const pay = expected(place, p, t);
+      const { years } = t.plan;
+      const own = !!t.offer && place === t.place;
+      const works = d.plan.works[workOf(p, t)];
+      return {
+        title: o.gross ? v.title(d.place[place], localMoney(place, o.ask)) : v.after(d.place[place], localMoney(place, o.ask)),
+        note: pay === null ? v.simple : pay >= o.ask ? (own ? v.offerYes(years) : v.yes(works, years)) : own ? v.offerNo(years) : v.no(works, years),
+        legend: legend(["ink", v.needs], ...rows.filter((k) => k.id === "usual").map((k): [DotKind, string] => [k.kind, k.kind === "keep" ? v.enough : v.few]), ["other", v.pays, o.lowest ?? o.average ?? 0]),
+        controls: pay === null ? ["place"] : ["place", "work", "offer"],
+        scene: (r) => {
+          const fit = Math.max(2, Math.floor(r.h / 40));
+          // The most telling ones stay when there is little room
+          const telling: NeedId[] = ["usual", o.beat !== null && o.beat > o.cover ? "beat" : "cover", "average", "lowest", "same", "cover"];
+          const shown = telling.filter((k) => rows.some((q) => q.id === k)).slice(0, fit);
+          return barScene(r, rows.filter((k) => shown.includes(k.id)).map((k) => ({ id: k.id, t: `need:${k.id}`, label: needName(k.id, t, place, d), cap: localMoney(place, k.value), segs: [{ kind: k.kind, value: k.value, text: "" }] })));
+        },
+      };
+    }
+
+    case "choose": {
+      const place = d.place[offerPlace(t)];
+      const { ways, match } = waysOf(p, b, t);
+      const { years } = t.plan;
+      const v = d.choose;
+      const end = CHOICES.map((k) => ({ id: k, l: ways[k][years] }));
+      const wins = standing(ways.away[years]) > standing(ways.stay[years]);
+      const near = match !== null && match <= t.hike;
+      return {
+        title: !wins ? v.stay(place, years) : match === null ? v.only(place) : near ? v.jump(place, pct(match, 0)) : v.go(place, pct(match, 0)),
+        note: !wins ? v.notes.stay : near ? v.notes.jump : v.notes.go,
+        legend: legend(["keep", d.plan.cash], ["epf", d.plan.pot], ["tax", d.plan.begin.missing, Math.max(...end.map((o) => o.l.short))]),
+        controls: ["place", "ahead", "hike"],
+        rupees: true,
+        scene: (r) =>
+          barScene(
+            r,
+            end.map(({ id: k, l }) => ({
+              id: k,
+              t: `way:${k}`,
+              label: wayName(k, t, d),
+              cap: lifeCap(l, d),
+              segs: l.short ? segs(["tax", missingIn(l, years), d.plan.begin.missing]) : segs(["keep", l.cash, d.plan.cash], ["epf", l.pot, d.plan.pot]),
+            }))
           ),
       };
     }
@@ -1092,29 +1207,6 @@ export function buildStage(
       };
     }
 
-    case "worth": {
-      const mine = home(b);
-      const rows: Outcome[] = [mine, ...taxedMembers(taxGroup(t)).map((c) => outcome(c, typicalPay(c, t.level)))].sort((x, y) => y.keep - x.keep);
-      const top = rows[0];
-      return {
-        title: top.id === "LK" ? d.worth.none : d.worth.title(d.place[top.id], times(top.keep / b.netMonthly)),
-        note: d.worth.note,
-        legend: legend(["keep", w.keep], ["tax", w.tax], ["epf", d.world.social]),
-        controls: ["taxGroup", "level"],
-        rupees: true,
-        scene: (r) =>
-          rankScene(
-            r,
-            rows.map((o) => ({
-              id: o.id, name: d.place[o.id], cap: formatCompactLKR(Math.round(o.keep / 1000) * 1000),
-              segs: segs(["keep", o.keep, w.keep], ["tax", o.tax, w.tax], ["epf", o.social, d.world.social]),
-            })),
-            "LK",
-            56
-          ),
-      };
-    }
-
     case "prices": {
       const cols = priceTrail(t.place);
       const from = cols[0].year;
@@ -1137,56 +1229,6 @@ export function buildStage(
               segs: [{ kind: c.forecast ? "ghost" : "tax", value: c.cost, text: "" }],
             }))
           ),
-      };
-    }
-
-    case "best": {
-      const rows = rankPlaces(t.priority, t.level, home(b));
-      const top = rows[0];
-      const pay = d.best;
-      return {
-        title: top.id === "LK" ? pay.stay : pay.title(d.place[top.id]),
-        note: pay.note(pct(top.share, 0), times(top.keep / b.netMonthly), pct(pricesAhead(top.id) / 100)),
-        legend: legend(["keep", pay.pay], ["epf", pay.tax], ["ink", pay.prices]),
-        controls: ["priority", "level"],
-        scene: (r) =>
-          rankScene(
-            r,
-            rows.map((o) => ({
-              id: o.id, name: d.place[o.id], cap: n(o.total),
-              segs: [
-                { kind: "keep", value: o.points.pay, text: pay.pay },
-                { kind: "epf", value: o.points.tax, text: pay.tax },
-                { kind: "ink", value: o.points.prices, text: pay.prices },
-              ],
-            })),
-            "LK",
-            40,
-            12
-          ),
-      };
-    }
-
-    case "offer": {
-      const place = offerPlace(t);
-      const gross = offerOf(t);
-      const there = outcome(place, gross);
-      const ratio = there.keep / b.netMonthly;
-      const money = (v: number) => `${country(place).currency}\u00a0${n(roundTo3(v))}`;
-      const o = d.offer;
-      const bank = atTheBank(place, gross) * there.share;
-      return {
-        title: ratio > 1.05 ? o.more(times(ratio)) : ratio >= 0.95 ? o.same : o.less(pct(1 - ratio, 0)),
-        note: o.note(money(askFor(place, b.netMonthly)), money(typicalPay(place, 1))),
-        legend: legend(["keep", w.keep], ["tax", w.tax], ["epf", d.world.social]),
-        controls: ["place", "offer"],
-        rupees: true,
-        scene: (r) =>
-          barScene(r, [
-            { id: "here", t: "offer:here", label: o.here, cap: o.aMonth(n(b.netMonthly)), segs: segs(["keep", b.netMonthly, w.keep], ["tax", b.apitMonthly, w.tax], ["epf", b.employeeEpfMonthly, d.world.social]) },
-            { id: "there", t: "offer:there", label: o.there, cap: o.aMonth(n(there.keep)), segs: segs(["keep", there.keep, w.keep], ["tax", there.tax, w.tax], ["epf", there.social, d.world.social]) },
-            { id: "bank", t: "offer:bank", label: o.bank, cap: o.aMonth(n(bank)), segs: segs(["keep", bank, w.keep]) },
-          ]),
       };
     }
 

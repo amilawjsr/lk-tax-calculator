@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { ArrowRightLeft, ChevronDown, X } from "lucide-react";
 import type { Dict } from "@/lib/i18n";
 import places from "@/data/places.json";
-import { known, members, PEER_IDS, REGION_IDS, stateKeeps, TAXED, US_STATE_IDS, type GroupId, type PlaceId, type UsStateId } from "@/lib/world";
+import { known, priced, members, PEER_IDS, REGION_IDS, stateKeeps, TAXED, US_STATE_IDS, type GroupId, type PlaceId, type UsStateId } from "@/lib/world";
 import { placeTitle } from "./stages";
 
 export function Flag({ id, className = "h-3 w-[18px]" }: { id: PlaceId; className?: string }) {
@@ -71,9 +71,9 @@ export const placesLike = (text: string, d: Dict, list: PlaceId[] = known) => {
 };
 
 /** Every country with a search on top. The ones people ask about most come first. */
-export function PlaceList({ d, value, onPick, home, taxedOnly }: { d: Dict; value: PlaceId; onPick: (id: PlaceId) => void; home?: boolean; taxedOnly?: boolean }) {
+export function PlaceList({ d, value, onPick, home, taxedOnly, pricedOnly }: { d: Dict; value: PlaceId; onPick: (id: PlaceId) => void; home?: boolean; taxedOnly?: boolean; pricedOnly?: boolean }) {
   const [find, setFind] = useState("");
-  const hits = placesLike(find, d, (taxedOnly ? (TAXED as PlaceId[]) : known).filter((id) => home || id !== "LK"));
+  const hits = placesLike(find, d, (taxedOnly ? (TAXED as PlaceId[]) : pricedOnly ? known.filter(priced) : known).filter((id) => home || id !== "LK"));
   const parts = [
     ...(find.trim() ? [] : [{ id: "popular", name: d.nav.popular, list: (["IN", "VN", ...members("popular")] as PlaceId[]).filter((id) => hits.includes(id)) }]),
     ...REGION_IDS.map((region) => ({ id: region as string, name: d.world.groups[region], list: hits.filter((id) => places[id].region === region) })),
@@ -153,7 +153,7 @@ export function StatePicker({ d, value, onChange }: { d: Dict; value: UsStateId;
 }
 
 /** Shows the chosen country, and opens the full list. */
-export function PlacePicker({ d, value, onChange, home, taxedOnly, empty }: { /** Said in place of a country, until one is chosen */ empty?: string; d: Dict; value: PlaceId; onChange: (id: PlaceId) => void; home?: boolean; taxedOnly?: boolean }) {
+export function PlacePicker({ d, value, onChange, home, taxedOnly, pricedOnly, empty }: { /** Said in place of a country, until one is chosen */ empty?: string; d: Dict; value: PlaceId; onChange: (id: PlaceId) => void; home?: boolean; taxedOnly?: boolean; pricedOnly?: boolean }) {
   return (
     <Chooser
       d={d}
@@ -179,6 +179,7 @@ export function PlacePicker({ d, value, onChange, home, taxedOnly, empty }: { /*
           value={empty ? "LK" : value}
           home={home}
           taxedOnly={taxedOnly}
+          pricedOnly={pricedOnly}
           onPick={(id) => {
             onChange(id);
             close();

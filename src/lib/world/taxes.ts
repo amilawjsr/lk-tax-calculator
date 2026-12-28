@@ -449,9 +449,9 @@ const BANK_TAX: Record<string, number> = {
   DE: 0.26375, FR: 0.314, ES: 0.19, IT: 0.26, AT: 0.25, BE: 0.15, IE: 0.33, NL: 0.36, PT: 0.28, FI: 0.3,
   SE: 0.3, NO: 0.22, PL: 0.19, CZ: 0.15, HU: 0.28, GR: 0.15, RO: 0.1,
 };
-/** Tax on a year's bank interest, for someone also earning `gross` */
+/** Tax on a year's bank interest, for someone also earning `gross`. Australia's Medicare levy counts interest too */
 export const interestTax = (c: Country, gross: number, interest: number) =>
-  interest <= 0 ? 0 : c.id in BANK_TAX ? interest * BANK_TAX[c.id] : c.cut(gross + interest).tax - c.cut(gross).tax;
+  interest <= 0 ? 0 : c.id in BANK_TAX ? interest * BANK_TAX[c.id] : c.cut(gross + interest).tax - c.cut(gross).tax + (c.id === "AU" ? c.cut(gross + interest).social - c.cut(gross).social : 0);
 
 export interface Country {
   id: string;

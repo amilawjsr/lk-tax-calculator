@@ -125,6 +125,16 @@ for (const lang of ["en", "si", "ta"])
         if (what === "report") await page.waitForSelector("a[download]", { timeout: 30000 });
         await check(what);
       }
+      // Help explains the open page, finds a word, and leads on to its picture
+      await page.locator(".show-me").click();
+      await check("help");
+      await page.locator(".show-me").click();
+      await page.locator("dialog[open] input").first().fill("EPF");
+      await settle(page);
+      if (!(await page.locator("dialog[open]").innerText()).includes("EPF")) fault("help does not know EPF");
+      await page.keyboard.press("Escape");
+      if (await page.locator("dialog[open]").count()) await page.keyboard.press("Escape");
+      await page.waitForSelector("dialog[open]", { state: "detached" });
       // The last line leads to the About screen. On short screens it is under Find
       if (size === DESK) {
         if (!(await page.locator(".imprint").innerText()).includes("12,345")) fault("the number of visitors is missing");

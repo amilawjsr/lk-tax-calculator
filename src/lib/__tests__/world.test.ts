@@ -3,7 +3,7 @@ import { DEFAULT_PROFILE, salaryOf, withGross } from "@/lib/profile";
 import { DICTS } from "@/lib/i18n";
 import map from "@/data/globe.json";
 import {
-  against, askFor, atTheBank, COUNTRIES, country, home, incomeOf, known, measure, median, members, outcome, PEER_IDS, pricesAhead, pricesNow, rankPlaces, REGION_IDS, TAXED,
+  against, askFor, atTheBank, COUNTRIES, country, incomeOf, known, measure, median, members, outcome, PEER_IDS, pricesAhead, pricesNow, REGION_IDS, TAXED,
   typicalPay, WORLD, type CountryId,
 } from "@/lib/world";
 import { chooseUsState, US_STATE_IDS, usCut, usState, shopTax, type UsStateId } from "@/lib/world";
@@ -177,13 +177,5 @@ describe("comparing countries", () => {
 
   it("asks for pay that buys the same as now", () => {
     for (const id of TAXED) expect(outcome(id, askFor(id, b.netMonthly)).keep / b.netMonthly, id).toBeCloseTo(1, 2);
-  });
-
-  it("ranks by what matters to you", () => {
-    const top = (p: Parameters<typeof rankPlaces>[0]) => rankPlaces(p, 1, home(b));
-    expect(top("tax")[0].share).toBe(1);
-    const most = Math.max(...top("pay").map((o) => o.keep));
-    expect(top("pay")[0].keep).toBe(most);
-    for (const o of top("balanced")) expect(o.total).toBeLessThanOrEqual(100.001);
   });
 });

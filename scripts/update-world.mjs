@@ -167,17 +167,21 @@ const PARTS = { food: "1101000", housing: "9060000", transport: "1107000", phone
 const ALL_SPENDING = "9100000";
 async function living(world) {
   const year = new Date().getFullYear();
-  const codes = lived(world).map(([, code]) => code);
   const buying = await yearly("PA.NUS.PRVT.PP");
+  const everyone = IDS.filter(([id]) => world.countries[id]);
   const found = {};
-  const url = `${BANK}/sources/90/country/${codes.join(";")}/series/${[...Object.values(PARTS), ALL_SPENDING].join(";")}/classification/PPPGlob/time/YR2021/data?format=json&per_page=5000`;
-  for (const { variable, value } of (await get(url)).source.data) {
-    const at = (name) => variable.find((v) => v.concept === name).id;
-    if (value) (found[at("Country")] ??= {})[at("Series")] = value;
+  // The address may only be so long, so countries are asked for in parts
+  for (let i = 0; i < everyone.length; i += 60) {
+    const codes = everyone.slice(i, i + 60).map(([, code]) => code);
+    const url = `${BANK}/sources/90/country/${codes.join(";")}/series/${[...Object.values(PARTS), ALL_SPENDING].join(";")}/classification/PPPGlob/time/YR2021/data?format=json&per_page=5000`;
+    for (const { variable, value } of (await get(url)).source.data) {
+      const at = (name) => variable.find((v) => v.concept === name).id;
+      if (value) (found[at("Country")] ??= {})[at("Series")] = value;
+    }
   }
   const rise = (id, y) => 1 + (world.countries[id].inflation[y - world.from] ?? 0) / 100;
   let count = 0;
-  for (const [id, code] of lived(world)) {
+  for (const [id, code] of everyone) {
     const last = Math.max(...Object.keys(buying[code] ?? {}).map(Number));
     const icp = found[code];
     if (!(last > year - 5) || !icp?.[ALL_SPENDING]) continue;
@@ -185,6 +189,9 @@ async function living(world) {
     // Local prices against American ones, as the World Bank does between its surveys
     for (let y = last + 1; y <= year; y++) home *= rise(id, y) / rise("US", y);
     const parts = Object.fromEntries(Object.entries(PARTS).filter(([, s]) => icp[s]).map(([k, s]) => [k, round(icp[s] / icp[ALL_SPENDING], 3)]));
+    // Far from the IMF's figure means one of the two is still in old money
+    const off = home / world.countries[id].ppp;
+    if (off < 0.3 || off > 3) { delete world.countries[id].home; delete world.countries[id].parts; continue; }
     Object.assign(world.countries[id], { home: Number(home.toPrecision(5)), parts });
     count++;
   }
@@ -262,8 +269,91 @@ async function work(world) {
   if (last) world.countries.LK.usual = Math.round(Number(last[h.indexOf("obs_value")]));
 }
 
+/** Rows of an ILO table */
+async function ilo(id, more) {
+  const csv = await get(`https://rplumber.ilo.org/data/indicator/?id=${id}&type=code&format=.csv&${more}`, "text");
+  const [head, ...rows] = csv.trim().split(/\r?\n/).map((l) => l.replaceAll('"', "").split(","));
+  return rows.map((r) => Object.fromEntries(head.map((h, i) => [h, r[i]]))).filter((r) => r.obs_value !== "" && Number.isFinite(Number(r.obs_value)));
+}
+/** The newest row of each country */
+function newest(rows) {
+  const out = {};
+  for (const r of rows) if (r.time > (out[r.ref_area]?.time ?? "")) out[r.ref_area] = r;
+  return out;
+}
+
+/** The lowest legal pay a month, newer than the ILO's. By the hour or week it is for 40 hours, in Australia for its full week of 38 */
+const HOURS = (52 * 40) / 12;
+const LOWEST = {
+  LK: { min: 30000, minYear: 2026 }, // National Minimum Wage of Workers Act, amended 2025
+  AU: { min: Math.round((1004.9 * 52) / 12), minYear: 2026 }, // Fair Work Commission, July 2026
+  NZ: { min: Math.round(23.95 * HOURS), minYear: 2026 }, // Employment New Zealand, April 2026
+  GB: { min: Math.round(12.71 * HOURS), minYear: 2026 }, // National Living Wage, April 2026
+  CA: { min: Math.round(18.15 * HOURS), minYear: 2026 }, // Federal rate, April 2026. Provinces set their own
+  JP: { min: Math.round(1177 * HOURS), minYear: 2026 }, // Average of the prefectures, autumn 2026
+};
+/** Published by the hour, in another currency, or for another unit, so they cannot be read as a month's pay */
+// Indonesia's is only for its capital, and Uganda's was never signed into law
+const NOT_MONTHLY = ["ID", "UG", "HK", "KH", "GE", "LR", "SL", "VE", "ZW", "BI", "RW", "KG", "SA"];
+
+/** ILO: the lowest legal pay, and average pay where we have no figure of our own */
+async function lowest(world) {
+  const year = new Date().getFullYear();
+  const least = newest(await ilo("EAR_INEE_NOC_NB_A", `timefrom=${year - 4}`));
+  const usual = newest(await ilo("EAR_EMTA_SEX_NB_A", `timefrom=${year - 5}&sex=SEX_T`));
+  // Against what the country produces for each person. Outside these limits the unit is wrong
+  const fits = (c, v, low, high) => { const s = (v * 12) / c.ppp / c.income; return s >= low && s <= high; };
+  let count = 0;
+  for (const [id, code] of IDS) {
+    const c = world.countries[id];
+    if (!c) continue;
+    for (const k of ["min", "minYear", "avg", "avgYear"]) delete c[k];
+    const m = least[code];
+    if (m && !NOT_MONTHLY.includes(id) && fits(c, m.obs_value, 0.045, 1.6)) Object.assign(c, { min: Math.round(m.obs_value), minYear: Number(m.time) });
+    if (LOWEST[id] && LOWEST[id].minYear >= (c.minYear ?? 0)) Object.assign(c, LOWEST[id]);
+    const a = usual[code];
+    if (a && !c.pay && id !== "LK" && fits(c, a.obs_value, 0.4, 2)) Object.assign(c, { avg: Math.round(a.obs_value), avgYear: Number(a.time) });
+    if (c.min) count++;
+  }
+  if (count < 100) throw new Error(`lowest pay for only ${count} countries`);
+}
+
+/** ILO: out of 100 people past pension age, how many get a pension, and out of 100 without work, how many get help */
+async function safety(world) {
+  const rows = await ilo("SDG_0131_SEX_SOC_RT_A", "timefrom=2015&sex=SEX_T");
+  const old = newest(rows.filter((r) => r.classif1 === "SOC_CONTIG_PENSION"));
+  const jobless = newest(rows.filter((r) => r.classif1 === "SOC_CONTIG_UNE"));
+  if (Object.keys(old).length < 150) throw new Error("too few countries");
+  for (const [id, code] of IDS) {
+    const c = world.countries[id];
+    if (!c) continue;
+    const [p, j] = [old[code], jobless[code]];
+    c.old = {
+      ...c.old,
+      ...(p && { pension: round(Number(p.obs_value), 1), year: Number(p.time) }),
+      ...(j && { jobless: round(Number(j.obs_value), 1) }),
+    };
+  }
+}
+
+/** OECD: what a pension comes to against pay, and from what age. Compulsory schemes only, for a man on average pay all his life */
+async function pensions(world) {
+  const csv = await get("https://sdmx.oecd.org/public/rest/data/OECD.ELS.SPD,DSD_PAG@DF_PAG,/all?startPeriod=2024&format=csvfile", "text");
+  const [head, ...lines] = csv.trim().split(/\r?\n/).map((l) => l.split(","));
+  const table = lines.map((r) => Object.fromEntries(head.map((h, i) => [h, r[i]])));
+  const find = (what, code, choice) => {
+    const r = table.filter((x) => x.MEASURE === what && x.REF_AREA === code && x.SEX === "M" && x.OPTIONALITY === choice && x.OBS_VALUE !== "").sort((a, b) => a.TIME_PERIOD - b.TIME_PERIOD).at(-1);
+    return r && Number(r.OBS_VALUE);
+  };
+  if (!find("NPRR100", "AUS", "M")) throw new Error("no pensions found");
+  for (const [id, code] of IDS) {
+    const [keeps, age] = [find("NPRR100", code, "M"), find("FRPLF22", code, "_Z")];
+    if (keeps && world.countries[id]) world.countries[id].old = { ...world.countries[id].old, keeps: Math.round(keeps), ...(age && { age: round(age, 1) }) };
+  }
+}
+
 const world = JSON.parse(readFileSync(FILE, "utf8"));
-for (const step of [rates, outlook, months, wages, earnings, living, interest, work]) {
+for (const step of [rates, outlook, months, wages, earnings, living, interest, work, lowest, safety, pensions]) {
   try {
     await step(world);
     console.log(`${step.name}: updated`);

@@ -1,9 +1,10 @@
-import { COUNTRIES, known, taxed, type PlaceId } from "@/lib/world";
+import { known, priced, WORLD, taxed, type PlaceId } from "@/lib/world";
 import { COST_IDS, COST_KINDS, type Cost } from "@/lib/costs";
 import { describe, expect, it } from "vitest";
 import { upcomingDates } from "@/lib/dates";
 import { DEFAULT_PROFILE, salaryOf, withGross } from "@/lib/profile";
 import { DICTS, type Lang } from "@/lib/i18n";
+import { glossary } from "../../Help";
 import { detailOf } from "../../details";
 import { DEFAULT_TUNING, buildStage, settled, stageIds } from "../../stages";
 import { apportion, columnScene, onBall, paydayScene, stairScene, taxFreedomDate, yearScene, type Scene, topicAt } from "../scenes";
@@ -72,7 +73,7 @@ describe("dates", () => {
 describe("three languages", () => {
   const script: Record<Lang, RegExp> = { en: /[A-Za-z]/, si: /[\u0D80-\u0DFF]/, ta: /[\u0B80-\u0BFF]/ };
   // Names and units that stay in Latin letters everywhere
-  const shared = new RegExp(`EPF|ETF|API|PDF|PNG|JPG|WebP|Gemini|AI|LKR|${COUNTRIES.map((c) => c.currency).join("|")}|MB|KB|T10|[kM]\\b`, "g");
+  const shared = new RegExp(`EPF|ETF|APIT|PPP|API|PDF|PNG|JPG|WebP|Gemini|AI|LKR|${known.map((k) => WORLD.places[k].currency).join("|")}|MB|KB|T10|[kM]\\b`, "g");
   const today = new Date(2026, 11, 27);
 
   for (const lang of Object.keys(DICTS) as Lang[]) {
@@ -117,6 +118,47 @@ describe("three languages", () => {
       }
     });
   }
+});
+
+describe("moving to any country", () => {
+  const costs: Cost[] = [
+    { id: "home", kind: "home", value: 60_000, vat: 0 },
+    { id: "car", kind: "car", value: 45_000, vat: 0 },
+    { id: "family", kind: "family", value: 20_000, vat: 0 },
+    { id: "food", kind: "food", value: 50_000, vat: 0.4 },
+  ];
+  it.each(Object.keys(DICTS) as Lang[])("has a price, a need and a card for each, in %s", (lang) => {
+    const d = DICTS[lang];
+    const b = salaryOf(withGross(DEFAULT_PROFILE, 250_000));
+    const p = withGross(DEFAULT_PROFILE, 250_000);
+    for (const place of known) {
+      if (place === "LK" || !priced(place)) continue;
+      const t = settled({ ...DEFAULT_TUNING, place, costs }, b.netMonthly);
+      for (const id of taxed(place) ? (["ppp", "need", "choose"] as const) : (["ppp", "need"] as const)) {
+        const view = buildStage(id, p, b, t, null, d);
+        expect(view.title.split("*"), `${place} ${id} ${view.title}`).toHaveLength(3);
+        const s = view.scene(rect);
+        expect(s.dots.length, `${place} ${id}`).toBeGreaterThan(20);
+        expect(JSON.stringify([view.title, view.note, s.labels, s.dots.slice(0, 30)]), `${place} ${id}`).not.toMatch(/undefined|NaN|null|Infinity/);
+      }
+      const card = detailOf(`country:${place}`, "crowd", p, b, t, null, d)!;
+      expect(JSON.stringify(card), place).not.toMatch(/NaN|Infinity|undefined/);
+      expect(card.sections.some((k) => k.title === d.old.title), place).toBe(true);
+    }
+  });
+  it.each(Object.keys(DICTS) as Lang[])("draws every word in the glossary, in %s", (lang) => {
+    for (const gross of [60_000, 400_000])
+      for (const place of ["LK", "AE", "FJ"] as PlaceId[]) {
+        const p = withGross(DEFAULT_PROFILE, gross);
+        const b = salaryOf(p);
+        const list = glossary(p, b, settled({ ...DEFAULT_TUNING, place }, b.netMonthly), DICTS[lang]);
+        expect(new Set(list.map((k) => k.id)).size).toBe(Object.keys(DICTS[lang].guide.terms).length);
+        for (const k of list) {
+          expect(k.rows.length, `${place} ${k.id}`).toBeGreaterThan(0);
+          expect(JSON.stringify(k.rows), k.id).not.toMatch(/undefined|NaN|null/);
+        }
+      }
+  });
 });
 
 describe("the year next to another country", () => {

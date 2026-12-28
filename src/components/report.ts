@@ -263,7 +263,7 @@ export async function makeReport({ d, lang, profile, salary, tuning, today }: Re
     y += 122;
     write(r.short, SIDE, y + 14, { size: 17, weight: 600 });
     y += 32;
-    const told: Array<[StageId, DotKind, number]> = [["bands", "tax", 2], ["raise", "epf", 3], ["decade", "keep", 4], ["taxes", "ink", 5]];
+    const told: Array<[StageId, DotKind, number]> = [["bands", "tax", 2], ["raise", "epf", 3], ["still", "keep", 4], ["choose", "ink", 5]];
     for (const [id, kind, at] of told) {
       disc(SIDE + 6, y + 9, 6, INK[kind]);
       const next = wrap(view(id).title, SIDE + 26, y, WIDE - 110, { size: 16 });
@@ -299,12 +299,12 @@ export async function makeReport({ d, lang, profile, salary, tuning, today }: Re
   });
 
   page(r.pages[3], (y) => {
-    y = section("decade", y, 355);
+    y = section("still", y, 355);
     return section("future", y + 16, 355);
   });
 
   page(r.pages[4], (y) => {
-    y = section("taxes", y, 240);
+    y = section("choose", y, 250);
     y = section("versus", y + 4, 270);
     const dates = upcomingDates(today, computeYear(profile).needsReturn, d).slice(0, 3);
     const half = (WIDE - 32) / 2;
