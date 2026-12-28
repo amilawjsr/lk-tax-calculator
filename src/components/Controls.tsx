@@ -8,12 +8,14 @@ import type { Profile } from "@/lib/profile";
 import { HORIZONS } from "@/lib/future";
 import { ITEM_IDS, ITEMS } from "@/lib/spending";
 import { SUPPORT_LINK } from "@/lib/support";
-import { country, MEASURES, taxedMembers } from "@/lib/world";
+import { country, MEASURES, taxedMembers, WORK } from "@/lib/world";
 import { GroupPicker, PlacePicker, StatePicker } from "./Place";
-import { offerOf, offerPlace, priceOf, rival, SIDES, sizeOf, taxGroup, taxGroups, type SideId, type StageId, type StageView, type Tuning } from "./stages";
+import { workOf, offerOf, offerPlace, priceOf, rival, SIDES, sizeOf, taxGroup, taxGroups, type SideId, type StageId, type StageView, type Tuning } from "./stages";
 import { Choice, MoneyInput, Slider } from "./ui";
 
 const SLIDERS = ["inflation", "longPrices", "raise", "living", "level", "itemSize"];
+/** From half of the usual pay to three times it */
+const LEVELS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
 
 /** What can be changed on a view. Every change redraws the picture at once. */
 export function Controls({ d, id, list, tuning: t, profile, net, onTune, onProfile, onExtras, onCosts, onPlan, onReport, link }: {
@@ -41,6 +43,9 @@ export function Controls({ d, id, list, tuning: t, profile, net, onTune, onProfi
     raise: () => <Slider label={d.ui.yearlyRaise} min={0} max={25} step={0.5} value={t.raise * 100} display={pct(t.raise)} onChange={(v) => onTune({ raise: v / 100 })} />,
     living: () => <Slider label={d.ui.livingCosts} min={10} max={id === "living" ? 150 : 100} value={t.living * 100} display={formatNumber(net * t.living)} onChange={(v) => onTune({ living: v / 100 })} />,
     level: () => <Slider label={d.world.level} min={50} max={300} step={10} value={t.level * 100} display={pct(t.level, 0)} onChange={(v) => onTune({ level: v / 100 })} />,
+    work: () => <Pick label={d.plan.work} value={workOf(profile, t)} onChange={(work) => onTune({ work })} options={WORK.map((k) => ({ id: k, text: d.plan.works[k] }))} />,
+    skill: () => <Pick label={d.plan.skill} value={String(t.skill)} onChange={(v) => onTune({ skill: Number(v) })} options={LEVELS.map((v) => ({ id: String(v), text: d.plan.level(v === 1 ? null : pct(v, 0)) }))} />,
+    ahead: () => <Pick label={d.plan.years} value={String(t.plan.years)} onChange={(y) => onTune({ plan: { ...t.plan, years: Number(y) as (typeof HORIZONS)[number] } })} options={HORIZONS.map((h) => ({ id: String(h), text: d.plan.span(h) }))} />,
     group: () => <GroupPicker d={d} value={t.group} onChange={(group) => onTune({ group })} />,
     taxGroup: () => <GroupPicker d={d} only={taxGroups} value={taxGroup(t)} onChange={(group) => onTune({ group })} />,
     lifeGroup: () => <GroupPicker d={d} only={taxGroups} value={t.lifeGroup} onChange={(lifeGroup) => onTune({ lifeGroup })} />,

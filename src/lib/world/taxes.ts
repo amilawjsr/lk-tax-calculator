@@ -422,6 +422,37 @@ const cy = (g: number): Cut => {
 
 const none = (): Cut => ({ tax: 0, social: 0 });
 
+/**
+ * Money put into the worker's own retirement account in a year, by law, from both the worker and the employer.
+ * The worker's part is already within `social`. Only what a newcomer gets is here: state pensions, voluntary
+ * plans and the Gulf's leaving pay are not. From PwC's Worldwide Tax Summaries.
+ */
+const FUNDS: Record<string, (g: number) => number> = {
+  // 12% from the employer, less the 15% tax on what goes in
+  AU: (g) => upTo(g, 32_500 / 0.12) * 0.12 * 0.85,
+  HK: (g) => (g < 7_100 * 12 ? 0 : 2 * Math.min(18_000, g * 0.05)),
+  MY: (g) => g * 0.04,
+  ID: (g) => g * 0.057,
+  // 8.33 of the employer's 12% goes to a state pension instead
+  IN: (g) => g * (0.24 - 0.0833),
+  NG: (g) => g * 0.18,
+  KE: (g) => upTo(g, 108_000 * 12) * 0.12,
+  CN: (g) => upTo(g, 37_731 * 12) * 0.08,
+  CH: (g) => (g > 22_680 ? Math.max(3_780, over(upTo(g, 90_720), 26_460)) * 0.1 : 0),
+};
+export const ownFund = (id: string, gross: number) => FUNDS[id]?.(gross) ?? 0;
+
+/** Tax on bank interest where it has a rate of its own. Elsewhere it is taxed on top of pay. */
+const BANK_TAX: Record<string, number> = {
+  SG: 0, HK: 0, MY: 0, VN: 0, EG: 0, AE: 0, QA: 0, SA: 0, CY: 0,
+  ID: 0.2, PH: 0.2, PK: 0.2, CN: 0.2, TH: 0.15, KE: 0.15, BR: 0.15, KR: 0.154, JP: 0.20315,
+  DE: 0.26375, FR: 0.314, ES: 0.19, IT: 0.26, AT: 0.25, BE: 0.15, IE: 0.33, NL: 0.36, PT: 0.28, FI: 0.3,
+  SE: 0.3, NO: 0.22, PL: 0.19, CZ: 0.15, HU: 0.28, GR: 0.15, RO: 0.1,
+};
+/** Tax on a year's bank interest, for someone also earning `gross` */
+export const interestTax = (c: Country, gross: number, interest: number) =>
+  interest <= 0 ? 0 : c.id in BANK_TAX ? interest * BANK_TAX[c.id] : c.cut(gross + interest).tax - c.cut(gross).tax;
+
 export interface Country {
   id: string;
   currency: string;

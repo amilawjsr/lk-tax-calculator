@@ -6,9 +6,24 @@ export { COUNTRIES, type CountryId };
 /** Every economy the IMF reports on, by its two-letter code */
 export type PlaceId = keyof typeof places;
 
+/** Things whose prices differ much from the rest */
+export type Part = "food" | "housing" | "transport" | "phone" | "fun";
+
 interface PlaceData {
   /** Local money that buys what one US dollar buys in America */
   ppp: number;
+  /** The same for what households buy, which is what a salary is spent on. `parts` are the prices of some things against it */
+  home?: number;
+  parts?: Partial<Record<Part, number>>;
+  /** Expected yearly growth of output per person past prices, % */
+  grows?: number;
+  /** What banks pay savers, % a year, and the year of the figure */
+  bank?: { rate: number; year: number };
+  /** Pay in each kind of work against the average, in the order of `WORK`, and its year. Without a year it is the usual pattern elsewhere */
+  work?: number[];
+  workYear?: number;
+  /** Average pay of employees in Sri Lanka, a month */
+  usual?: number;
   /** Everything produced in a year, shared out equally, in dollars that buy the same everywhere */
   income: number;
   /** Average yearly pay before tax, in local money */

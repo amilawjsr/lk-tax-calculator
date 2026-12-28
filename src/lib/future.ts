@@ -1,8 +1,8 @@
 /** A money plan: what is earned, owed and saved, carried forward year by year. */
-import { loanYears, sumCosts, type Cost } from "./costs";
+import { LOANS, loanYears, sumCosts, type Cost } from "./costs";
 import { computeYear, NO_EXTRAS, salaryOf, scaleProfile, type Profile } from "./profile";
 import { STATUTORY_RATES } from "./tax-regimes";
-import { atTheBank, feelsLike, outcome, typicalPay, type CountryId } from "./world";
+import { atTheBank, costThere, country, feelsLike, interestTax, ownFund, payGrowth, pricesAhead, rise, savingGrowth, THIS_YEAR, typicalPay, type CountryId, type Part } from "./world";
 
 export const HORIZONS = [5, 10, 15, 20] as const;
 export type Horizon = (typeof HORIZONS)[number];
@@ -58,7 +58,7 @@ interface Outgo { living: number; loans: number; interest: number; owed: number 
 
 /** Costs that rise with prices, and loan payments that do not. Money put aside is not spent, so it is left out. */
 function outgoings(costs: Cost[], other: number, years: number, inflation: number): Outgo[] {
-  const debts = ["lease", "car", "house", "loan", "card"];
+  const debts: readonly string[] = LOANS;
   const spent = costs.filter((c) => c.kind !== "saving");
   const living = sumCosts(spent.filter((c) => !debts.includes(c.kind))) * 12;
   const timed = spent.flatMap((c) => (debts.includes(c.kind) && c.loan ? [loanYears(c.loan, years)] : []));
@@ -145,32 +145,88 @@ export interface Life {
   cash: number;
   pot: number;
   sent: number;
+  /** When pay does not cover this life: how much more a month it would take, in today's rupees. Then there is nothing to show as saved. */
+  short: number;
+}
+/** Ends below zero are told as what is missing each month, since nobody can go on owing for years */
+export const asLife = (id: Life["id"], cash: number, pot: number, sent: number, years: number): Life =>
+  cash < -1 ? { id, cash: 0, pot, sent: 0, short: -cash / (years * 12) } : { id, cash, pot, sent, short: 0 };
+/** Best first, then those that do not work out, from the smallest gap */
+export const byLife = (x: Life, y: Life) => x.short - y.short || y.cash + y.pot - x.cash - x.pot;
+
+/** What each cost is priced by abroad. The rest follow prices in general. Money for the family is still sent home. */
+const PRICED: Partial<Record<Cost["kind"], Part>> = { home: "housing", food: "food", travel: "transport", fuel: "transport", phone: "phone", fun: "fun" };
+/** Whoever pays no rent here still needs a home there. As in our example month, 27 of every 100 spent on living */
+const RENT = 0.27 / 0.73;
+
+/** Nobody lives there on less than this share of what average pay leaves. Rich countries draw their poverty lines about here */
+const LEAST = 0.4;
+
+/** A month of the same life there, in local money, but never less than a modest life there costs */
+export function livingThere(id: CountryId, costs: Cost[]): number {
+  const average = typicalPay(id, 1);
+  const cut = country(id).cut(average);
+  const least = ((average - cut.tax - cut.social) / 12) * LEAST;
+  const spent = costs.filter((c) => !(["saving", "family", ...LOANS] as string[]).includes(c.kind));
+  const rented = spent.some((c) => c.kind === "home" && c.value > 0);
+  return Math.max(least, sum(spent, (c) => costThere(id, c.value, PRICED[c.kind])) + (rented ? 0 : costThere(id, sumCosts(spent) * RENT, "housing")));
+}
+
+/** Yearly pay growth there past prices: the country's own, and what your raises here add to Sri Lanka's */
+const growthThere = (id: CountryId, a: Ahead) => payGrowth(id) / 100 + (1 + a.raise) / (1 + a.inflation) - 1 - payGrowth("LK") / 100;
+
+/** The first month there in local money, and what each year is expected to bring, as shares */
+export function startAbroad(id: CountryId, pay: number, costs: Cost[], a: Ahead) {
+  const { tax, social } = country(id).cut(pay);
+  const living = livingThere(id, costs);
+  const prices = pricesAhead(id) / 100;
+  return {
+    pay: pay / 12, taken: (tax + social) / 12, living, left: (pay - tax - social) / 12 - living,
+    prices, raise: (1 + prices) * (1 + growthThere(id, a)) - 1, bank: Math.max(0, (1 + prices) * (1 + savingGrowth(id) / 100) - 1),
+  };
 }
 
 /**
- * The same life in another country, on `level` times the average pay there. Pay grows past prices as fast as it does here,
- * living costs buy the same things, loans at home are still paid, and EPF already saved stays here and grows.
+ * The same life in another country on `pay` a year, worked out year by year in that country's own money and prices.
+ *
+ * Its taxes, prices, bank interest and retirement fund are its own. Pay grows past prices as fast as output there is
+ * expected to, plus whatever your own raises add to that here. Loans, family and rent in Sri Lanka stay in rupees, and
+ * the exchange rate moves with the gap between the two countries' prices. Everything is kept in today's money, so tax
+ * steps abroad rise with prices.
  */
-export function liveAbroad(id: CountryId, level: number, p: Profile, costs: Cost[], plan: Plan, a: Ahead, years: number): Life {
-  // A rupee sent through the bank buys less there wherever things cost more
-  const buys = feelsLike(id, 1) / atTheBank(id, 1);
+export function liveAbroad(id: CountryId, pay: number, p: Profile, costs: Cost[], plan: Plan, a: Ahead, years: number): Life {
+  const perRupee = 1 / (atTheBank(id, 1) * 12);
+  const buys = feelsLike(id, 1) * 12;
+  const family = sumCosts(costs.filter((c) => c.kind === "family")) * 12;
+  const living = livingThere(id, costs) * 12;
   const out = outgoings(costs, p.other, years, a.inflation);
-  const real = (1 + a.raise) / (1 + a.inflation);
-  let cash = savedOf(p, plan) * buys;
+  const growth = growthThere(id, a);
+  const saver = 1 + savingGrowth(id) / 100;
+  const fundReal = (1 + a.epfReturn) / (1 + a.inflation);
+  let cash = savedOf(p, plan) * perRupee;
+  let fund = 0;
   for (let k = 0; k < years; k++) {
-    const pay = outcome(id, typicalPay(id, level) * real ** k);
+    const prices = 1 + rise(id, THIS_YEAR + 1 + k) / 100;
+    const here = (1 + a.inflation) ** k;
+    const gross = pay * (1 + growth) ** k;
+    const { tax, social } = country(id).cut(gross);
     const side: Profile = {
       ...p, basic: 0, fixed: 0, variable: 0, exempt: 0,
       extras: { ...NO_EXTRAS, rentMonthly: p.extras.rentMonthly * (1 + (plan.rises.rentMonthly ?? a.inflation)) ** k, dividends: p.extras.dividends * (1 + (plan.rises.dividends ?? a.inflation)) ** k },
     };
     const home = computeYear(side, k === 0 ? p.year : "2027");
-    cash += Math.max(0, cash) * plan.rate * pay.share + pay.keep * 12 * (1 + a.inflation) ** k + (home.grossIncome - home.totalTax - out[k].loans) * buys - out[k].living;
+    const interest = Math.max(0, cash) * Math.max(0, saver * prices - 1);
+    const fromHome = ((home.grossIncome - home.totalTax - out[k].loans) / here - family) * perRupee;
+    cash = (cash + interest - interestTax(country(id), gross, interest) + gross - tax - social - living + fromHome) / prices;
+    const earns = fundReal * prices - 1;
+    fund = (fund * (1 + earns) + ownFund(id, gross) * (1 + earns / 2)) / prices;
   }
-  const prices = (1 + a.inflation) ** years;
-  const pot = (plan.pot * (1 + a.epfReturn) ** years) / prices;
-  return { id, cash: cash / prices, pot: pot * buys, sent: cash / prices / buys + pot };
+  // What was saved in EPF before leaving stays there and grows
+  const left = plan.pot * fundReal ** years;
+  return asLife(id, cash * buys, fund * buys + left * perRupee * buys, (cash + fund) / perRupee + left, years);
 }
 
+const sum = <T,>(list: T[], f: (x: T) => number) => list.reduce((s, x) => s + f(x), 0);
 const within = (v: unknown, low: number, high: number): v is number => typeof v === "number" && Number.isFinite(v) && v >= low && v <= high;
 
 /** Reads what was kept on this device, and ignores anything broken */

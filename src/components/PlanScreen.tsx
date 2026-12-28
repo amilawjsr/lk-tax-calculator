@@ -10,7 +10,7 @@ import { grossOf, withGross, type Extras, type Profile } from "@/lib/profile";
 import type { SalaryBreakdown } from "@/lib/tax-engine";
 import { COST_ICONS, CostGrid, LoanSums, PayBar } from "./Costs";
 import { Flag, Screen } from "./Place";
-import { aheadOf, costName, livesAhead, planTitle, type StageId, type Tuning } from "./stages";
+import { aheadOf, awayNote, costName, lifeCap, livesAhead, planTitle, type StageId, type Tuning } from "./stages";
 import { MoneyInput, Rich, Slider } from "./ui";
 
 type Source = Rise | "bonus";
@@ -279,8 +279,8 @@ export function PlanScreen({ d, profile, salary, costs, own, tuning, today, onPr
           </section>
           <section>
             <h3>{d.stage.away}</h3>
-            <Bars rows={shown.map((l) => ({ id: l.id, value: l.cash + l.pot, name: <><Flag id={l.id} /> {d.place[l.id]}</>, show: short(Math.round(l.cash + l.pot)), colour: l.id === "LK" ? "var(--ink)" : "var(--keep)", strong: l.id === "LK" }))} />
-            <p className="mt-3 text-[0.95rem] text-soft">{w.awayNote(pct(tuning.level, 0))}</p>
+            <Bars rows={shown.map((l) => ({ id: l.id, value: l.short ? 0 : l.cash + l.pot, name: <><Flag id={l.id} /> {d.place[l.id]}</>, show: lifeCap(l, d), colour: l.id === "LK" ? "var(--ink)" : "var(--keep)", strong: l.id === "LK" }))} />
+            <p className="mt-3 text-[0.95rem] text-soft">{awayNote(profile, tuning, d)}</p>
             <button type="button" className="ghost-pill mt-3" onClick={() => onGo("away")}>
               {w.look} <ArrowRight aria-hidden className="h-5 w-5" strokeWidth={1.75} />
             </button>

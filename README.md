@@ -10,7 +10,21 @@ Tap a stream to change it. The river answers at once. **Add expenses** opens a b
 
 **My plan** puts every income, saving, loan and cost on one page and carries them 5, 10, 15 and 20 years forward, after tax, interest and rising prices. It then compares the same life in a job, on a contract, with foreign clients, and in other countries (`src/lib/future.ts`).
 
-What the plan assumes: Budget 2027 becomes law next year, tax steps stay where they are, EPF earns 9%, money short in a year is owed without interest, and pay abroad grows past prices as fast as it does here. Homes, vehicles and pensions abroad are not counted.
+What the plan assumes: Budget 2027 becomes law next year, tax steps stay where they are, EPF earns 9%, money short in a year is owed without interest, and homes and vehicles are not counted.
+
+**Life in other countries** is worked out year by year in each country's own money, for 5, 10, 15 or 20 years:
+
+- **Pay** is the usual pay there for your kind of work, which you can change. It is guessed from your salary to begin with, but never as a manager.
+- **Costs** are priced one by one: rent by what homes cost there, food by food, travel by transport. Whoever pays no rent here still needs a home there, so one is added. No one is taken to live on less than 40% of what average pay leaves, about where rich countries draw their poverty lines.
+- **Tax** is that country's own, on pay and on bank interest. Tax steps there rise with prices.
+- **Prices** follow the IMF's forecast for that country year by year to 2031, then stay at the last rate.
+- **Pay growth** past prices is the IMF's forecast of output per person, held between 0 and 3% a year, plus whatever your own raises add to Sri Lanka's.
+- **Savings** earn what banks there pay now, held between 2% below and 3% above prices. Where there is no recent rate, they only keep up with prices.
+- **Retirement money** abroad counts only where a newcomer has their own compulsory account: Australia, Hong Kong, Malaysia, Indonesia, India, Nigeria, Kenya, China and Switzerland. It is taken to grow past prices as EPF does. State pensions, voluntary plans and the Gulf's leaving pay are left out.
+- **Loans, family support and rent in Sri Lanka** stay in rupees. The exchange rate moves with the gap between the two countries' prices.
+- **When pay does not cover the life**, the view says how much is missing a month. It never shows a growing debt.
+
+The cost of moving, visas and children's schooling there are not included. These are long-range estimates, not promises.
 
 Pay, costs and the plan are kept on the device and never sent anywhere.
 
@@ -126,12 +140,18 @@ Groups are parts of the world, or peers of Sri Lanka: similar income (0.75 to 1.
 | Latest month of prices | IMF consumer price data. Sri Lanka, November 2026: the Central Bank's CCPI figure, entered by hand |
 | Average pay | OECD Taxing Wages 2026 for its members |
 | Average pay in Vietnam, India, Pakistan, Bangladesh, Maldives, Thailand, Indonesia, Philippines, Cambodia, Nigeria, Egypt, Brazil, Cyprus, Romania | ILO average monthly earnings, 2024 or 2025. Household surveys count informal work, so office pay is often higher |
+| What a salary buys | World Bank buying power for household spending, moved to this year by the two countries' prices. Until version 1.2 it was the price of everything a country produces, which made Singapore look a fifth cheaper than it is |
+| Prices of food, homes, transport, phones and leisure | World Bank International Comparison Program, 2021 |
+| Pay by kind of work | ILO earnings by occupation, newest survey. Where that survey and our average cover different workers, halfway between the two. Japan, New Zealand and China have none, so the usual pattern of the others stands in. Hong Kong's is from 2016, Canada's 2014 and Dubai's 2009 |
+| Bank interest | OECD three-month rates, newest month. Elsewhere World Bank deposit rates since 2023. The dollar's rate for Dubai and Saudi Arabia |
+| Tax on interest, compulsory retirement accounts | PwC Worldwide Tax Summaries, December 2026 |
 | Average pay in China, Malaysia, South Africa, Kenya, Saudi Arabia | National statistics offices, 2025 or 2026. China covers urban non-private employers, South Africa formal jobs |
 | Map | Natural Earth, public domain, drawn as dots on a globe |
 | Flags | `country-flag-icons` |
-| Pay in Singapore and Hong Kong | Official medians, S$6,021 (2026, with employer CPF) and HK$21,200 (2025) a month |
+| Pay in Singapore and Hong Kong | Official medians, S$5,146 (2026, S$6,021 less the employer's CPF, which newcomers do not get) and HK$21,200 (2025) a month |
 | Pay in Qatar | Official average, QAR 12,303 a month (Q4 2025) |
-| Pay in Dubai | An unofficial estimate, AED 15,234 a month. Many workers earn far less |
+| Pay in Dubai | ILO, AED 7,451 a month in the 2009 survey, raised by prices since. No newer official average has been found |
+| Pay older than this year | Raised by the prices since |
 | Exchange rates | open.er-api.com |
 
 `npm run data` refreshes `src/data/world.json`. It runs before each deploy and once a day. A source that fails keeps its last good figures.

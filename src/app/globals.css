@@ -441,6 +441,7 @@ body {
   flex-direction: column;
   gap: 0.25rem;
 }
+/* Several pills sit close together, so phones need fewer lines for them */
 /* Pills and boxes on one line, two sliders side by side under them */
 .controls[data-sliders="1"]:has(.pill) > :has(.range) {
   flex: 1 1 100%;
@@ -679,6 +680,22 @@ body {
   color: var(--ground);
   font-weight: 500;
   cursor: pointer;
+}
+
+/* Several pills sit close together, and small screens shrink them to leave room for the picture */
+.controls[data-sliders="0"]:has(.pill ~ .pill ~ .pill) {
+  column-gap: 0.5rem;
+}
+@media (max-height: 600px) {
+  .controls[data-sliders="0"]:has(.pill ~ .pill ~ .pill ~ .pill) {
+    gap: 0.25rem;
+  }
+  .controls[data-sliders="0"]:has(.pill ~ .pill ~ .pill ~ .pill) > .pill {
+    gap: 0.2rem;
+    min-height: 2rem;
+    padding: 0.1rem 0.6rem;
+    font-size: 0.85rem;
+  }
 }
 
 .stage-label {

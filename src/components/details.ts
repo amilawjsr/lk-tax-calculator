@@ -1,6 +1,6 @@
 import { formatNumber as n, formatShortPercent as pct } from "@/lib/formatters";
 import { upcomingDates } from "@/lib/dates";
-import { comparePaths, projectPlan, realOf, whereItWent } from "@/lib/future";
+import { comparePaths, projectPlan, realOf, startAbroad, whereItWent, type Life } from "@/lib/future";
 import type { Dict } from "@/lib/i18n";
 import { findMoves, isRaise, raiseImpact, type MoveId } from "@/lib/moves";
 import { compareContracts, computeYear, grossOf, projectHorizon, salaryOf, scaleProfile, withGross, type Profile } from "@/lib/profile";
@@ -10,6 +10,7 @@ import { CHARGES, insidePrice, ITEMS, landed, REVENUE, VAT, type ChargeId, type 
 import {
   against,
   atTheBank,
+  country,
   known,
   measure,
   median,
@@ -34,6 +35,9 @@ import {
   aheadOf,
   costsOf,
   livesAhead,
+  lifeCap,
+  awayNote,
+  workOf,
   EPF_RETURN,
   inOrder,
   offerOf,
@@ -408,6 +412,8 @@ export function detailOf(topic: string, stage: StageId, p: Profile, b: SalaryBre
           sections: [{ title: l.ranks, rows: ranks }],
           links: [{ to: "crowd" }, { to: "groups" }, { to: "members", patch: { group: region } }, { to: "prices", patch: { place: "LK" } }],
         };
+      const lives = stage === "away" ? livesAhead(p, costsOf(t, b.netMonthly), t) : [];
+      const life = lives.find((o) => o.id === c);
       const asked = questions(c, b, d);
       const first = asked.find((q) => q.by === by) ?? asked[0];
       const sections: Detail["sections"] = [first, ...asked.filter((q) => q !== first)].map((q) => ({
@@ -432,24 +438,29 @@ export function detailOf(topic: string, stage: StageId, p: Profile, b: SalaryBre
             }),
           });
         const score = stage === "best" ? rankPlaces(t.priority, t.level, home(b)).find((o) => o.id === c) : undefined;
-        const lives = stage === "away" ? livesAhead(p, costsOf(t, b.netMonthly), t) : [];
-        const [there, us] = [lives.find((o) => o.id === c), lives.find((o) => o.id === "LK")];
-        if (there && us) {
+        const there = life && taxed(c) ? startAbroad(c, typicalPay(c, t.skill, workOf(p, t)), costsOf(t, b.netMonthly), aheadOf(t)) : null;
+        const us = lives.find((o) => o.id === "LK");
+        if (life && there && us) {
           const v = d.plan;
-          const big = (value: number) => (value < 0 ? "-" : "") + rough(Math.abs(value), d);
+          const local = (kind: DotKind, value: number, text: string): DetailRow => ({ kind, text, size: Math.max(0, value), show: `${country(c).currency}\u00a0${n(roundTo3(value))}` });
+          const both = (of: (l: Life) => number): DetailRow[] => [[life, "keep"] as const, [us, "ink"] as const].map(([l, kind]) => ({ kind: l.short ? "tax" : kind, flag: l.id, text: d.place[l.id], size: l.short ? 0 : of(l), show: l.short ? lifeCap(l, d) : rough(of(l), d) }));
           sections.unshift(
-            { title: d.stage.away, rows: [{ kind: "keep", flag: c, text: d.place[c], size: Math.max(0, there.cash + there.pot), show: big(there.cash + there.pot) }, { kind: "ink", flag: "LK", text: d.place.LK, size: Math.max(0, us.cash + us.pot), show: big(us.cash + us.pot) }] },
-            { title: v.sent, note: v.sentNote, rows: [{ kind: "keep", flag: c, text: d.place[c], size: Math.max(0, there.sent), show: big(there.sent) }, { kind: "ink", flag: "LK", text: d.place.LK, size: Math.max(0, us.sent), show: big(us.sent) }] }
+            { title: d.stage.away, rows: both((l) => l.cash + l.pot) },
+            {
+              title: v.begin.title, note: ["AE", "QA", "SA"].includes(c) ? `${v.begin.note} ${v.citizens}` : v.begin.note,
+              rows: [local("ink", there.pay, v.begin.pay), local("tax", there.taken, v.begin.taken), local("vat", there.living, v.begin.living), there.left < 0 ? local("tax", -there.left, v.begin.missing) : local("keep", there.left, v.begin.left)],
+            },
+            { title: v.expect.title, note: v.expect.note, rows: [{ kind: "tax", text: v.expect.prices, show: pct(there.prices) }, { kind: "keep", text: v.expect.pay, show: pct(there.raise) }, { kind: "epf", text: v.expect.bank, show: pct(there.bank) }] },
+            ...(life.short || us.short ? [] : [{ title: v.sent, note: v.sentNote, rows: both((l) => l.sent) }])
           );
         }
         if (score) sections.unshift({ title: l.points(n(score.total)), rows: [row("keep", score.points.pay, d.best.pay), row("epf", score.points.tax, d.best.tax), row("ink", score.points.prices, d.best.prices)] });
       }
       sections.push({ title: l.ranks, rows: ranks });
-      const life = stage === "away" ? livesAhead(p, costsOf(t, b.netMonthly), t).find((o) => o.id === c) : undefined;
       if (life) {
-        const all = life.cash + life.pot;
         return {
-          title: placeTitle(c, d), flag: c, kind: all < 0 ? "tax" : "keep", figure: (all < 0 ? "-" : "") + rough(Math.abs(all), d), unit: d.plan.after(t.plan.years), text: d.plan.awayNote(pct(t.level, 0)),
+          title: placeTitle(c, d), flag: c, kind: life.short ? "tax" : "keep", figure: life.short ? n(Number(life.short.toPrecision(2))) : rough(life.cash + life.pot, d), unit: life.short ? d.plan.begin.missing : d.plan.after(t.plan.years),
+          text: life.short ? d.plan.stuck(n(Number(life.short.toPrecision(2))), t.plan.years) : awayNote(p, t, d),
           sections,
           links: [...(taxed(c) ? [{ to: "offer" as const, patch: { place: c, offer: null } }] : []), { to: "versus", patch: { place: c, offer: null } }, { to: "best" }],
         };
