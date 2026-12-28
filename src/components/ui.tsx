@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useId, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import { formatNumber } from "@/lib/formatters";
 import { useTween } from "./hooks";
 import type { DotKind } from "./stage/scenes";
@@ -147,6 +147,7 @@ export function MoneyInput({
   className = "",
   id,
   fontSize,
+  focus,
 }: {
   value: number;
   onChange: (v: number) => void;
@@ -154,11 +155,19 @@ export function MoneyInput({
   className?: string;
   id?: string;
   fontSize?: number;
+  /** Ready to type in as it appears */
+  focus?: boolean;
 }) {
+  const field = useRef<HTMLInputElement>(null);
+  const [wanted] = useState(focus);
+  useEffect(() => {
+    if (wanted) field.current?.focus();
+  }, [wanted]);
   const [draft, setDraft] = useState<string | null>(null);
   const shown = draft ?? formatNumber(value);
   return (
     <input
+      ref={field}
       id={id}
       type="text"
       inputMode="numeric"

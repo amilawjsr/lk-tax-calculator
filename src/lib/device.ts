@@ -1,5 +1,5 @@
 /** Everything the site remembers, all of it on this device. Private browsing may refuse, and then it lasts for the visit. */
-export const KEYS = ["pay", "costs", "coached", "swiped", "colours", "lang", "visitor"] as const;
+export const KEYS = ["pay", "costs", "plan", "coached", "swiped", "colours", "lang", "visitor"] as const;
 export type Key = (typeof KEYS)[number];
 
 export const keep = (key: Key, value: string | null) => {

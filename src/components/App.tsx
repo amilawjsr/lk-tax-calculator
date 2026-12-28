@@ -1,14 +1,16 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, ArrowRightLeft, FileText, Lightbulb, Map as MapIcon, Minus, Play, Plus, Pointer, Search, SlidersHorizontal, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowRightLeft, FileText, Lightbulb, Map as MapIcon, Minus, Play, Plus, Pointer, Search, SlidersHorizontal, TrendingUp, X } from "lucide-react";
 import { DEFAULT_PROFILE, grossForNet, grossOf, salaryOf, withGross, type Profile } from "@/lib/profile";
 import { decodeProfile, encodeProfile } from "@/lib/share";
 import { chooseUsState, taxed, type PlaceId } from "@/lib/world";
-import { readCosts, sumCosts, type Cost } from "@/lib/costs";
+import { pickCost, readCosts, sumCosts, type Cost, type CostKind } from "@/lib/costs";
+import { readPlan } from "@/lib/future";
 import { keep, kept } from "@/lib/device";
 import { formatNumber } from "@/lib/formatters";
 import { About, useVisitors } from "./About";
+import { AddCosts } from "./Costs";
 import { Coach, Nudge } from "./Coach";
 import { Controls } from "./Controls";
 import { DetailCard } from "./DetailCard";
@@ -19,12 +21,13 @@ import { useLang, useRect, useToday } from "./hooks";
 import { Label, Tip } from "./Labels";
 import { Logo } from "./Logo";
 import { Steps } from "./Steps";
+import { PlanScreen } from "./PlanScreen";
 import { ReportScreen } from "./ReportScreen";
-import { CostsScreen, StreamEditor, StreamLabel, tellOf } from "./Money";
+import { StreamEditor, StreamLabel, tellOf } from "./Money";
 import { Flag, PlaceList, Screen } from "./Place";
 import { DotField, LENS_TIME, START_SIZE, type Move, type Stagehand } from "./stage/DotField";
-import { topicAt } from "./stage/scenes";
-import { buildStage, costsOf, DEFAULT_TUNING, rival, roomOf, ROOM_IDS, ROOMS, roundTo3, settled, stageIds, type StageId, type Tuning } from "./stages";
+import { topicAt, type Tile } from "./stage/scenes";
+import { buildStage, costName, costsOf, DEFAULT_TUNING, rival, roomOf, ROOM_IDS, ROOMS, roundTo3, settled, stageIds, type RoomId, type StageId, type Tuning } from "./stages";
 import { Tools } from "./Tools";
 import { MoneyInput, Rich, SalarySlider, Swatch } from "./ui";
 
@@ -51,10 +54,12 @@ export function App() {
   /** The furthest step, so Forward knows whether there is one */
   const [top, setTop] = useState(0);
   const [sheet, setSheet] = useState<DetailsTab | null>(null);
-  const [screen, setScreen] = useState<"find" | "compare" | "costs" | "report" | "about" | null>(null);
+  const [screen, setScreen] = useState<"find" | "compare" | "plan" | "report" | "about" | null>(null);
   const [tip, setTip] = useState<{ topic: string; x: number; y: number } | null>(null);
   /** Which step of the guided look is showing */
   const [tour, setTour] = useState<number | null>(null);
+  /** Costs are being picked, with the river behind */
+  const [adding, setAdding] = useState(false);
   const [coach, setCoach] = useState(false);
   const [nudge, setNudge] = useState(false);
   /** What was kept on this device has been read, so it is safe to write */
@@ -88,17 +93,22 @@ export function App() {
   const tell = (name: string) => detailOf(name, id, profile, salary, tuning, today, d);
   const detail = topic ? tell(topic) : null;
   const hint = tip && !detail ? tell(tip.topic) : null;
-  const open = id === "home" ? tiles.find((k) => `flow:${k.id}` === topic) : undefined;
+  // A small cost may be gathered with others on the picture, and still opens on its own
+  const inPicture = id === "home" ? tiles.find((k) => `flow:${k.id}` === topic) : undefined;
+  const gathered = id === "home" && !inPicture ? costs.find((c) => `flow:${c.id}` === topic) : undefined;
+  const open: Tile | undefined = inPicture ?? (gathered && { id: gathered.id, kind: "cost", name: costName(gathered, d), value: gathered.value, figure: formatNumber(gathered.value), x: 0, y: 0, w: 0, h: 0, align: "left" });
   const tune = (patch: Partial<Tuning>) => {
     if (patch.usState) chooseUsState(patch.usState);
     setTuning((t) => {
       // Sliding living costs as a whole stretches the user's own lines together
       const now = t.costs && patch.living !== undefined ? sumCosts(t.costs) : 0;
       const grown = now > 0 ? (patch.living! * salary.netMonthly) / now : 1;
-      return { ...t, ...patch, ...(now > 0 && { costs: t.costs!.map((c) => ({ ...c, value: Math.round((c.value * grown) / 100) * 100 })) }) };
+      return { ...t, ...patch, ...(now > 0 && { costs: t.costs!.map((c) => ({ ...c, value: Math.round((c.value * grown) / 100) * 100, loan: undefined })) }) };
     });
   };
   const setCosts = (list: Cost[] | null) => tune({ costs: list });
+  /** One that was picked and never filled in leaves nothing behind */
+  const tidy = () => costs.some((c) => c.value === 0) && setCosts(costs.filter((c) => c.value > 0));
 
   // The guided look: what the picture is, then each part of it in turn
   const stops = useMemo(() => [...new Set((scene?.hot ?? []).map((h) => h.t))].filter((t) => t !== "flow:more").sort((a, b) => (a === "flow:earn" ? -1 : b === "flow:earn" ? 1 : 0)).slice(0, id === "home" ? 12 : 6), [scene, id]);
@@ -182,6 +192,7 @@ export function App() {
     (next: Spot, stay: boolean) => {
       cancelAnimationFrame(gliding.current);
       setTour(null);
+      setAdding(false);
       setTip(null);
       setSpot(next);
       // On the same view the camera glides, see below
@@ -230,6 +241,8 @@ export function App() {
       visiting.current = shared && encodeProfile(shared);
       const list = readCosts(kept("costs"));
       if (list) setTuning((t) => ({ ...t, costs: list }));
+      const plan = readPlan(kept("plan"));
+      if (plan) setTuning((t) => ({ ...t, ...plan }));
       setLoaded(true);
       if (!kept("coached")) setCoach(true);
       const wanted = new URLSearchParams(window.location.hash.slice(1)).get("at") as StageId | null;
@@ -242,17 +255,21 @@ export function App() {
     if (!loaded) return;
     if (encodeProfile(profile) !== visiting.current) keep("pay", encodeProfile(profile));
     keep("costs", choices.costs && JSON.stringify(choices.costs));
-  }, [loaded, profile, choices.costs]);
+    // Only what was changed is kept, so a new forecast of prices still reaches the rest
+    const { plan, raise, longPrices } = choices;
+    const mine = { ...(raise !== DEFAULT_TUNING.raise && { raise }), ...(longPrices !== DEFAULT_TUNING.longPrices && { longPrices }) };
+    keep("plan", plan === DEFAULT_TUNING.plan && !Object.keys(mine).length ? null : JSON.stringify({ ...plan, ...mine }));
+  }, [loaded, profile, choices]);
 
   // The camera follows whatever is being talked about, and steps back when the talk ends
-  const target = open ? topic : tour !== null ? (stop ?? "") : null;
+  const target = adding ? "flow:earn" : open ? topic : tour !== null ? (stop ?? "") : null;
   const camera = useRef({ showPart, panTo });
   useEffect(() => {
     camera.current = { showPart, panTo };
   });
   const was = useRef<string | null>(null);
   useEffect(() => {
-    if (target) camera.current.showPart(target, open ? 1.3 : 1.55);
+    if (target) camera.current.showPart(target, adding ? 1 : open ? 1.3 : 1.55);
     else if (was.current !== null) camera.current.panTo(1, 0, 0);
     was.current = target;
     // Only a new part moves the camera, not each change of its amount
@@ -261,6 +278,7 @@ export function App() {
   /** One level out: from a close look to the whole picture, from a card to its picture, from a view to the river */
   const further = () => {
     if (tour !== null) return setTour(null);
+    if (adding) return setAdding(false);
     if (cam.current.k > 1.05 && !open) {
       const m = middle();
       return glideTo(cam.current.k > 2.4 ? cam.current.k / 1.7 : 1, m.x, m.y);
@@ -274,10 +292,21 @@ export function App() {
     const m = middle();
     glideTo(Math.min(CLOSEST, cam.current.k * 1.7), m.x, m.y);
   };
+  const addCosts = () => {
+    tidy();
+    if (trail.length) goTo("home");
+    setTour(null);
+    setAdding(true);
+  };
+  const pick = (kind: CostKind) => {
+    const made = pickCost(costs, kind, d.costs.kinds[kind]);
+    if (made.list !== costs) setCosts(made.list);
+    goTo("home", [`flow:${made.id}`]);
+  };
   const beside = (step: 1 | -1) => goTo(ids[(index + step + ids.length) % ids.length]);
 
   const look = (name: string) => {
-    if (name === "flow:more") return setScreen("costs");
+    if (name === "flow:more") return setScreen("plan");
     if (topic === name) return;
     goTo(id, [name]);
   };
@@ -436,6 +465,7 @@ export function App() {
     }
     if (g.own) return;
     if (tour !== null) return setTour(null);
+    if (adding) return setAdding(false);
     const name = topicUnder(e.clientX, e.clientY);
     if (name && (id === "home" || tell(name))) look(name);
     else if (trail.length) closeCards();
@@ -470,7 +500,7 @@ export function App() {
         data-home={id === "home"}
         data-look={!!detail}
         data-near={!!hint || (!!tip && id === "home")}
-        data-panel-open={!!open || tour !== null}
+        data-panel-open={!!open || adding || tour !== null}
         data-zoomed={zoomed}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -504,6 +534,7 @@ export function App() {
               <div className="chips">
                 {HOME_CHIPS.filter((k) => (ROOMS[k] as StageId[]).some((v) => ids.includes(v))).map((k) => (
                   <Chip key={k} on={false} onPick={() => goTo((ROOMS[k] as StageId[]).find((v) => ids.includes(v))!)}>
+                    {k === "future" && <TrendingUp aria-hidden className="mr-1.5 inline h-[1.1rem] w-[1.1rem] align-[-0.2em]" strokeWidth={1.75} />}
                     {k === "hidden" && <Lightbulb aria-hidden className="mr-1.5 inline h-[1.1rem] w-[1.1rem] align-[-0.2em]" strokeWidth={1.75} />}
                     {d.rooms[k]}
                   </Chip>
@@ -542,7 +573,7 @@ export function App() {
               </ul>
             )}
             {stage.controls && (
-              <Controls d={d} id={id} list={stage.controls} tuning={tuning} profile={profile} net={salary.netMonthly} onTune={tune} onProfile={setProfile} onExtras={() => setSheet("extras")} onCosts={() => setScreen("costs")} onReport={() => setScreen("report")} link={link} />
+              <Controls d={d} id={id} list={stage.controls} tuning={tuning} profile={profile} net={salary.netMonthly} onTune={tune} onProfile={setProfile} onExtras={() => setSheet("extras")} onCosts={addCosts} onPlan={() => setScreen("plan")} onReport={() => setScreen("report")} link={link} />
             )}
           </section>
           {detail && topic && (
@@ -594,7 +625,22 @@ export function App() {
 
         {open && (
           <div data-panel className="panel" key={open.id}>
-            <StreamEditor d={d} tile={open} profile={profile} salary={salary} costs={costs} onProfile={setProfile} onCosts={setCosts} onExtras={() => setSheet("extras")} onGo={(v) => goTo(ids.includes(v) ? v : "payday")} onClose={closeCards} />
+            <StreamEditor d={d} tile={open} profile={profile} salary={salary} costs={costs} onProfile={setProfile} onCosts={setCosts} onExtras={() => setSheet("extras")} onGo={(v) => goTo(ids.includes(v) ? v : "payday")} onAdd={addCosts}
+              onClose={() => {
+                tidy();
+                closeCards();
+              }}
+            />
+          </div>
+        )}
+        {adding && !open && (
+          <div data-panel className="panel">
+            <AddCosts d={d} salary={salary} costs={costs} onPick={pick} onClose={() => setAdding(false)}
+              onAll={() => {
+                setAdding(false);
+                setScreen("plan");
+              }}
+            />
           </div>
         )}
         {tour !== null && (
@@ -709,8 +755,20 @@ export function App() {
         />
       )}
       {screen === "about" && <About d={d} onClose={() => setScreen(null)} />}
-      {screen === "costs" && <CostsScreen d={d} costs={costs} own={!!choices.costs} net={salary.netMonthly} onCosts={setCosts} onClose={() => setScreen(null)} />}
-      {screen === "report" && today && <ReportScreen input={{ d, lang, profile, salary, tuning, today }} onCosts={() => setScreen("costs")} onClose={() => setScreen((s) => (s === "report" ? null : s))} />}
+      {screen === "plan" && (
+        <PlanScreen d={d} profile={profile} salary={salary} costs={costs} own={!!choices.costs} tuning={tuning} today={today} onProfile={setProfile} onCosts={setCosts} onTune={tune}
+          onGo={(v) => {
+            tidy();
+            setScreen(null);
+            goTo(v);
+          }}
+          onClose={() => {
+            tidy();
+            setScreen((s) => (s === "plan" ? null : s));
+          }}
+        />
+      )}
+      {screen === "report" && today && <ReportScreen input={{ d, lang, profile, salary, tuning, today }} onCosts={() => setScreen("plan")} onClose={() => setScreen((s) => (s === "report" ? null : s))} />}
       {screen === "compare" && (
         <Screen d={d} title={d.nav.compareWith} onClose={() => setScreen(null)}>
           <PlaceList d={d} value={rival(tuning)} onPick={compare} />
@@ -721,8 +779,9 @@ export function App() {
   );
 }
 
-/** The room people do not know to look for comes first */
-const HOME_CHIPS = [...ROOM_IDS].sort((a, b) => Number(b === "hidden") - Number(a === "hidden"));
+/** The rooms people do not know to look for come first */
+const FIRST: RoomId[] = ["hidden", "future"];
+const HOME_CHIPS = [...ROOM_IDS].sort((a, b) => FIRST.indexOf(b) - FIRST.indexOf(a));
 
 function Tab({ icon, text, on, onPick }: { icon: React.ReactNode; text: string; on?: boolean; onPick: () => void }) {
   return (
