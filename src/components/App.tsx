@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ArrowLeft, ArrowRight, ArrowRightLeft, FileText, Map as MapIcon, Minus, Play, Plus, Pointer, Search, SlidersHorizontal, X } from "lucide-react";
 import { DEFAULT_PROFILE, grossForNet, grossOf, salaryOf, withGross, type Profile } from "@/lib/profile";
 import { decodeProfile, encodeProfile } from "@/lib/share";
-import { taxed, type PlaceId } from "@/lib/world";
+import { chooseUsState, taxed, type PlaceId } from "@/lib/world";
 import { readCosts, sumCosts, type Cost } from "@/lib/costs";
 import { formatNumber } from "@/lib/formatters";
 import { Coach, Nudge } from "./Coach";
@@ -100,13 +100,15 @@ export function App() {
   const detail = topic ? tell(topic) : null;
   const hint = tip && !detail ? tell(tip.topic) : null;
   const open = id === "home" ? tiles.find((k) => `flow:${k.id}` === topic) : undefined;
-  const tune = (patch: Partial<Tuning>) =>
+  const tune = (patch: Partial<Tuning>) => {
+    if (patch.usState) chooseUsState(patch.usState);
     setTuning((t) => {
       // Sliding living costs as a whole stretches the user's own lines together
       const now = t.costs && patch.living !== undefined ? sumCosts(t.costs) : 0;
       const grown = now > 0 ? (patch.living! * salary.netMonthly) / now : 1;
       return { ...t, ...patch, ...(now > 0 && { costs: t.costs!.map((c) => ({ ...c, value: Math.round((c.value * grown) / 100) * 100 })) }) };
     });
+  };
   const setCosts = (list: Cost[] | null) => tune({ costs: list });
 
   // The guided look: what the picture is, then each part of it in turn

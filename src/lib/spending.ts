@@ -44,6 +44,10 @@ interface Item {
   rules: (size: number) => Rules;
 }
 
+/** The last day of the extra charge on vehicle duty, Gazette 2501/88. The government has told the IMF it will end then. */
+export const SURCHARGE_ENDS = "2026-12-31";
+const surchargeOver = (today: Date | null) => today !== null && today > new Date(`${SURCHARGE_ENDS}T23:59:59+05:30`);
+
 const CAR = { duty: { rate: 0.3 }, surcharge: 0.5 };
 
 export const ITEMS: Record<ItemId, Item> = {
@@ -87,10 +91,10 @@ export interface Landed {
 const charge = (c: Charge | undefined, base: number) => (c ? Math.max((c.rate ?? 0) * base, c.each ?? 0) : 0);
 
 /** One item brought into Sri Lanka. `price` is its cost with shipping and insurance. */
-export function landed(id: ItemId, price: number, size: number): Landed {
+export function landed(id: ItemId, price: number, size: number, today: Date | null = null): Landed {
   const r = ITEMS[id].rules(size);
   const duty = charge(r.duty, price);
-  const surcharge = duty * (r.surcharge ?? 0);
+  const surcharge = surchargeOver(today) ? 0 : duty * (r.surcharge ?? 0);
   const port = price * (r.port ?? 0);
   const cess = charge(r.cess, price);
   const excise = charge(r.excise, price * 1.15 + duty + cess + port);
@@ -108,7 +112,7 @@ export function landed(id: ItemId, price: number, size: number): Landed {
 
 /**
  * Tax collected out of every 100 rupees Sri Lanka earns, 2025.
- * Ministry of Finance, Treasury, on the IMF programme: 7.3 in 2021 and 15.4 in 2025.
+ * Ministry of Finance: 7.3 in 2022, the lowest, and 15.4 in 2025 (provisional).
  * The named parts are rounded in the report, so a rest is left over.
  */
 export const REVENUE = {

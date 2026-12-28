@@ -7,8 +7,8 @@ import type { Dict } from "@/lib/i18n";
 import type { Profile } from "@/lib/profile";
 import { ITEM_IDS, ITEMS } from "@/lib/spending";
 import { SUPPORT_LINK } from "@/lib/support";
-import { country, MEASURES } from "@/lib/world";
-import { GroupPicker, PlacePicker } from "./Place";
+import { country, MEASURES, taxedMembers } from "@/lib/world";
+import { GroupPicker, PlacePicker, StatePicker } from "./Place";
 import { offerOf, offerPlace, priceOf, rival, SIDES, sizeOf, taxGroup, taxGroups, type SideId, type StageId, type StageView, type Tuning } from "./stages";
 import { Choice, MoneyInput, Slider } from "./ui";
 
@@ -88,10 +88,22 @@ export function Controls({ d, id, list, tuning: t, profile, net, onTune, onProfi
       </>
     ),
   };
+  // A state can be picked wherever the United States is on show with its taxes
+  const seen = {
+    rival: rival(t) === "US",
+    taxRival: offerPlace(t) === "US",
+    beside: t.beside && offerPlace(t) === "US",
+    place: id !== "prices" && offerPlace(t) === "US",
+    taxGroup: taxedMembers(taxGroup(t)).includes("US"),
+  } as Partial<Record<(typeof list)[number], boolean>>;
+  const states = list.find((c) => seen[c]);
   return (
     <div data-hold className="controls" data-sliders={list.filter((c) => SLIDERS.includes(c)).length}>
       {list.map((c) => (
-        <React.Fragment key={c}>{one[c]()}</React.Fragment>
+        <React.Fragment key={c}>
+          {one[c]()}
+          {c === states && <StatePicker d={d} value={t.usState} onChange={(usState) => onTune({ usState })} />}
+        </React.Fragment>
       ))}
     </div>
   );

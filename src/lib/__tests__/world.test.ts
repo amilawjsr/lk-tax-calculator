@@ -6,6 +6,7 @@ import {
   against, askFor, atTheBank, COUNTRIES, country, home, incomeOf, known, measure, median, members, outcome, PEER_IDS, pricesAhead, pricesNow, rankPlaces, REGION_IDS, TAXED,
   typicalPay, WORLD, type CountryId,
 } from "@/lib/world";
+import { chooseUsState, US_STATE_IDS, usCut, usState, shopTax, type UsStateId } from "@/lib/world";
 
 /**
  * OECD Taxing Wages 2026: yearly pay of a single worker on 67%, 100% and 167% of the average wage in 2025,
@@ -50,9 +51,55 @@ describe("taxes abroad", () => {
 
   it("works out the United States by hand", () => {
     // 73,900 taxable after the 16,100 deduction: 1,240 + 4,560 + 23,500 at 22%
-    const cut = country("US").cut(90_000);
+    const cut = usCut(90_000, "TX");
     expect(cut.tax).toBeCloseTo(1_240 + 4_560 + 5_170, 2);
     expect(cut.social).toBeCloseTo(90_000 * 0.0765, 2);
+  });
+
+  it("works out each state by hand", () => {
+    const own = (pay: number, id: UsStateId) => usCut(pay, id).tax - usCut(pay, "TX").tax;
+    // California: 84,100 taxable, less the 158 credit
+    expect(own(90_000, "CA")).toBeCloseTo(114.56 + 314.02 + 628.16 + 998.22 + 1_255.92 + 827.979 - 158, 2);
+    // New York: 82,000 taxable. State 4,269.75, city 3,053.49 less 63 and 180.12 of school credits
+    expect(own(90_000, "NY")).toBeCloseTo(4_269.75 + 3_053.49 - 63 - 180.12, 2);
+    // Above 157,650 the state takes 5.9% of everything: 192,000 taxable
+    const city = 369.36 + 489.06 + 954.75 + 142_000 * 0.03876 - 63 - 20.52 - 180_000 * 0.00228;
+    expect(own(200_000, "NY")).toBeCloseTo(192_000 * 0.059 + city, 2);
+    expect(own(90_000, "NJ")).toBeCloseTo(280 + 262.5 + 175 + 1_933.75 + 891.8, 2);
+    expect(own(90_000, "MA")).toBeCloseTo(83_600 * 0.05, 2);
+    expect(own(90_000, "IL")).toBeCloseTo(87_075 * 0.0495, 2);
+    for (const id of ["TX", "FL", "WA"] as const) expect(own(500_000, id)).toBe(0);
+  });
+  it("never leaves less for higher pay, in any state", () => {
+    for (const id of US_STATE_IDS)
+      for (let pay = 20_000; pay < 1_000_000; pay += 1_000) {
+        // New York City's school credit really does end at 500,000
+        if (id === "NY" && pay === 500_000) continue;
+        const [a, b] = [usCut(pay, id), usCut(pay + 1_000, id)];
+        expect(b.tax + b.social - a.tax - a.social, `${id} ${pay}`).toBeLessThan(1_000);
+      }
+  });
+  it("follows the state that was picked", () => {
+    expect(usState()).toBe("CA");
+    expect(shopTax("US")).toBe(9.03);
+    const before = outcome("US", 90_000).keep;
+    chooseUsState("TX");
+    expect(outcome("US", 90_000).keep).toBeGreaterThan(before);
+    expect(shopTax("US")).toBe(8.2);
+    chooseUsState("CA");
+  });
+
+  it("follows the newest rules", () => {
+    // Portugal, November 2026: 20,000 less the 4,587.09 standard deduction
+    const pt = 8_342 * 0.122 + 4_245 * 0.152 + (20_000 - 4_587.09 - 12_587) * 0.207;
+    expect(country("PT").cut(20_000).tax).toBeCloseTo(pt, 0);
+    // Brazil at 72,000: a fifth off, 6,936.77 by the table, less the 2026 cut
+    const br = 4_774.2 * 0.075 + 11_092.8 * 0.15 + 10_963.56 * 0.225 + (57_600 - 55_976.16) * 0.275;
+    expect(country("BR").cut(72_000).tax).toBeCloseTo(br - (8_429.73 - 0.095575 * 72_000), 0);
+    // Italy gives 1,200 back on low pay, never on 20,000 or more
+    expect(country("IT").cut(14_000).tax).toBe(0);
+    // Spain's solidarity charge starts above the cap
+    expect(country("ES").cut(62_000).social).toBeCloseTo(61_214.4 * 0.065 + 785.6 * 0.0019, 2);
   });
 
   it("works out Sri Lanka's peers by hand", () => {

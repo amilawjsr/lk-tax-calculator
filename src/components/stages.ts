@@ -38,7 +38,9 @@ import {
   rankPlaces,
   REGION_IDS,
   samePay,
-  STATE,
+  usState,
+  shopTax,
+  type UsStateId,
   TAXED,
   taxed,
   taxedMembers,
@@ -112,6 +114,8 @@ export interface Tuning {
   /** Pay abroad, against the average there */
   level: number;
   place: PlaceId;
+  /** Which state stands for the United States */
+  usState: UsStateId;
   /** A yearly offer in local money. Until one is typed, the average there */
   offer: number | null;
   raise: number;
@@ -156,6 +160,7 @@ export const DEFAULT_TUNING: Tuning = {
   priority: "balanced",
   level: 1,
   place: "LK",
+  usState: usState(),
   offer: null,
 };
 
@@ -200,7 +205,7 @@ export function rough(v: number, d: Dict): string {
 
 export const times = (v: number) => (v >= 9.95 ? v.toFixed(0) : String(Number(v.toFixed(1))));
 /** Names the place whose local taxes were used, where they differ inside a country. */
-export const placeTitle = (id: PlaceId, d: Dict) => (id in d.where ? `${d.place[id]}, ${d.where[id as keyof Dict["where"]]}` : d.place[id]);
+export const placeTitle = (id: PlaceId, d: Dict) => (id === "US" ? `${d.place.US}, ${d.states.names[usState()]}` : id in d.where ? `${d.place[id]}, ${d.where[id as keyof Dict["where"]]}` : d.place[id]);
 
 export const VERDICT: Record<string, DotKind> = { "1": "keep", "0": "other", "-1": "tax" };
 export const written = (v: number, by: Measure) => (by === "income" ? formatCompactLKR(Math.round(v / 1000) * 1000) : by === "tax" ? pct(v, 0) : pct(v / 100));
@@ -211,12 +216,12 @@ export function roundTo3(v: number): number {
   return Math.round(v / step) * step;
 }
 
-const orders = new WeakMap<SalaryBreakdown, Partial<Record<Measure, Array<{ id: PlaceId; v: number }>>>>();
+const orders = new WeakMap<SalaryBreakdown, Record<string, Array<{ id: PlaceId; v: number }>>>();
 /** Every country with a figure, best first. Kept for each salary, because many cards ask for it. */
 export function inOrder(by: Measure, b: SalaryBreakdown): Array<{ id: PlaceId; v: number }> {
   const kept = orders.get(b) ?? {};
   orders.set(b, kept);
-  return (kept[by] ??= known
+  return (kept[by + usState()] ??= known
     .flatMap((id) => {
       const v = measure(id, by, b);
       return v === null ? [] : [{ id, v }];
@@ -394,9 +399,9 @@ export function buildStage(
       const bill = Math.max(1, t.bill);
       const inside = bill * insidePrice(VAT);
       const other = rival(t);
-      const rate = STATE[other]?.vat;
+      const rate = shopTax(other);
       const goods = bill - inside;
-      const there = rate === undefined ? null : (goods * rate) / 100;
+      const there = rate === null ? null : (goods * rate) / 100;
       const parts = (v: number) => segs(["ink", goods, d.shop.goods], ["vat", v, d.shop.vat]);
       return {
         title: d.shop.title(n(bill), n(inside)),
@@ -414,7 +419,7 @@ export function buildStage(
 
     case "import": {
       const w2 = d.imports;
-      const x = landed(t.item, priceOf(t), sizeOf(t));
+      const x = landed(t.item, priceOf(t), sizeOf(t), today);
       const name = w2.items[t.item];
       return {
         title: w2.title(name, n(x.price), n(x.tax)),

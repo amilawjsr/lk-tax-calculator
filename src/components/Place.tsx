@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { ArrowRightLeft, ChevronDown, X } from "lucide-react";
 import type { Dict } from "@/lib/i18n";
 import places from "@/data/places.json";
-import { known, members, PEER_IDS, REGION_IDS, TAXED, type GroupId, type PlaceId } from "@/lib/world";
+import { known, members, PEER_IDS, REGION_IDS, stateKeeps, TAXED, US_STATE_IDS, type GroupId, type PlaceId, type UsStateId } from "@/lib/world";
 import { placeTitle } from "./stages";
 
 export function Flag({ id, className = "h-3 w-[18px]" }: { id: PlaceId; className?: string }) {
@@ -102,7 +102,7 @@ export function PlaceList({ d, value, onPick, home, taxedOnly }: { d: Dict; valu
                   <li key={id}>
                     <button type="button" aria-pressed={id === value} onClick={() => onPick(id)} className={`${row} ${id === value ? "bg-lift font-semibold" : ""}`}>
                       <Flag id={id} className="h-5 w-[30px]" />
-                      <span className="min-w-0 [overflow-wrap:anywhere]">{taxedOnly ? placeTitle(id, d) : d.place[id]}</span>
+                      <span className="min-w-0 [overflow-wrap:anywhere]">{taxedOnly && id !== "US" ? placeTitle(id, d) : d.place[id]}</span>
                     </button>
                   </li>
                 ))}
@@ -111,6 +111,44 @@ export function PlaceList({ d, value, onPick, home, taxedOnly }: { d: Dict; valu
           )
       )}
     </>
+  );
+}
+
+/** Which state stands for the United States, with what each leaves you. */
+export function StatePicker({ d, value, onChange }: { d: Dict; value: UsStateId; onChange: (id: UsStateId) => void }) {
+  return (
+    <Chooser d={d} label={`${d.states.title}: ${d.states.names[value]}`} title={d.states.title} button={<><Flag id="US" className="h-4 w-6" /> {d.states.names[value]}</>}>
+      {(close) => (
+        <div className="max-w-xl">
+          <p className="px-3 pb-2 pt-4 leading-snug text-soft">{d.states.why}</p>
+          <ul className="py-2">
+            {US_STATE_IDS.map((id) => {
+              const keep = stateKeeps(id) * 100;
+              return (
+                <li key={id}>
+                  <button
+                    type="button"
+                    aria-pressed={id === value}
+                    onClick={() => {
+                      onChange(id);
+                      close();
+                    }}
+                    className={`${row} ${id === value ? "bg-lift font-semibold" : ""}`}
+                  >
+                    <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{d.states.names[id]}</span>
+                    <span aria-hidden className="h-2 w-14 shrink-0 min-[380px]:w-24 overflow-hidden rounded-full bg-tax sm:w-40">
+                      <span className="block h-full bg-keep" style={{ width: `${keep}%` }} />
+                    </span>
+                    <span className="w-14 shrink-0 text-right tabular-nums">{keep.toFixed(1)}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="px-3 leading-snug text-soft">{d.states.note}</p>
+        </div>
+      )}
+    </Chooser>
   );
 }
 
@@ -129,7 +167,8 @@ export function PlacePicker({ d, value, onChange, home, taxedOnly, empty }: { /*
         ) : (
           <>
             <Flag id={value} className="h-4 w-6" />
-            {placeTitle(value, d)}
+            {/* The state has a pill of its own beside this one */}
+            {value === "US" ? d.place.US : placeTitle(value, d)}
           </>
         )
       }

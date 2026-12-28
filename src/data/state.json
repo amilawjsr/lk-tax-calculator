@@ -181,7 +181,7 @@
 "TZ": {"vat": 18.0, "health": 1.0, "school": 3.2, "duty": [12.8, 2022]},
 "UA": {"vat": 20.0, "health": 4.3, "school": 5.1, "duty": [2.1, 2022]},
 "UG": {"vat": 18.0, "health": 0.9, "school": 2.6, "duty": [15.1, 2022]},
-"US": {"vat": 8.25, "health": 9.0, "school": 6.9},
+"US": {"health": 9.0, "school": 6.9},
 "UY": {"vat": 22.0, "health": 6.5, "school": 4.7, "duty": [9.9, 2022]},
 "UZ": {"vat": 12.0, "health": 2.4, "school": 4.3, "duty": [6.7, 2021]},
 "VC": {"health": 3.1, "school": 7.4, "duty": [9.7, 2022]},

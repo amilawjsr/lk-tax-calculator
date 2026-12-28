@@ -28,11 +28,11 @@ A short guide shows the gestures on the first visit. The hand button opens it ag
 | --- | --- |
 | Your pay | Payday, bigger salaries, raises, job or contract, all your income |
 | Income tax | Tax bands, your year in days, Budget 2027 |
-| Savings | Retirement (assumes 9% a year from a zero balance), ten years |
+| Savings | Retirement (assumes 9% a year from a zero balance. EPF paid 10.75% for 2025), ten years |
 | Spending | Living costs, tax on shopping, buying from abroad, all your taxes |
 | Other countries | Side by side, world map, world ranking, groups, country by country, price history |
 | Moving abroad | Tax by country, what pay buys, best country, check an offer |
-| The tax system | Is it a good system, where tax comes from |
+| The tax system | Is it a good deal, where tax comes from |
 | What to do | Best steps by yearly value, tax dates |
 
 ## Hosting
@@ -65,10 +65,10 @@ Put a PayPal.me address or a PayPal donation link in `src/lib/support.ts`. A don
 | Item | Rule or source |
 | --- | --- |
 | VAT | 18%, already inside prices. Each cost says if none, some or all of it carries VAT. "Some" counts as half. The starting levels are a guide and can be changed |
-| Goods from abroad | Sri Lanka Customs, National Imports Tariff Guide 2026, updated 3 November 2026. New goods at the general rate, with duty, cess, port levy, excise, VAT and SSCL in the guide's own order |
-| Where tax comes from | Ministry of Finance figures as a share of the economy in 2025. The report does not split 1.4 of the 15.4 |
+| Goods from abroad | Sri Lanka Customs, National Imports Tariff Guide 2026, updated 3 November 2026. The extra 50% on vehicle duty stops after 31 December 2026, as Gazette 2501/88 says. Update `SURCHARGE_ENDS` in `src/lib/spending.ts` if it is extended. New goods at the general rate, with duty, cess, port levy, excise, VAT and SSCL in the guide's own order |
+| Where tax comes from | Ministry of Finance figures as a share of the economy in 2025 (provisional), against 7.3 in 2022. The report does not split 1.4 of the 15.4 |
 | VAT, health, school and import duty in other countries | `src/data/state.json`: PwC Worldwide Tax Summaries for VAT (139 countries), World Bank for the rest, each at its latest year. US import duty is left out because it has changed too much since |
-| Is it a good system | Our own reading of those figures, three strong points and three weak ones |
+| Is it a good deal | What a country takes from your pay against what its government spends on health and schools |
 
 Other countries' figures for tax in shopping use the main VAT rate on the same share of spending.
 
@@ -96,7 +96,9 @@ Groups are parts of the world, or peers of Sri Lanka: similar income (0.75 to 1.
 
 `npm run data` refreshes `src/data/world.json`. It runs before each deploy and once a day. A source that fails keeps its last good figures.
 
-- **Local taxes** are for Texas, England, Ontario, Zurich, Madrid, Milan and Shanghai. US states that tax income take several points more.
+- **Local taxes** are for England, Ontario, Zurich, Madrid, Milan and Shanghai. In the United States you choose the state.
+- **US states:** California is the default. It is the largest state, and [one in five Sri Lankan Americans lives there](https://www.pewresearch.org/race-and-ethnicity/fact-sheet/asian-americans-sri-lankans-in-the-u-s/). New York City, Texas and New Jersey have the next largest communities. Florida, Washington, Illinois and Massachusetts add more states with no tax on pay and with one flat rate. `src/lib/world/states.ts` has each state's 2026 income tax, payroll charges and sales tax, from the tax offices of California and New York and the Tax Foundation. Average pay and prices are for the whole country, so an expensive state buys less than shown.
+- **Estimated in the state rules:** where California's personal credit starts to fade (about 260,800) and where Massachusetts' extra 4% starts (about 1,107,750).
 - **New arrivals:** Singapore is worked out for a foreigner on a work pass, who pays no CPF. Vietnam, Malaysia, the Philippines and Saudi Arabia also use the rules for foreign workers. Special schemes for newcomers, such as the Dutch 30% ruling, are left out.
 - **Best country** scores pay, tax and expected prices, each from the worst country to the best. Visas, housing, health care and schools are not counted.
 

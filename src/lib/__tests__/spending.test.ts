@@ -34,6 +34,10 @@ describe("bringing goods in, by the sums in the Customs guide", () => {
     expect(landed("car", 4_000_000, 700).charges.excise).toBe(1_992_000);
     expect(landed("ev", 6_000_000, 70).charges.excise).toBe(1_687_000);
   });
+  it("stops the extra charge on vehicles after its last day", () => {
+    expect(landed("car", 4_000_000, 1_000, new Date("2026-12-31T12:00:00+05:30")).charges.surcharge).toBe(600_000);
+    expect(landed("car", 4_000_000, 1_000, new Date("2027-01-01T00:00:00+05:30")).charges.surcharge).toBe(0);
+  });
   it("always adds up", () => {
     for (const id of ITEM_IDS) {
       const x = landed(id, ITEMS[id].price, ITEMS[id].size?.start ?? 0);
