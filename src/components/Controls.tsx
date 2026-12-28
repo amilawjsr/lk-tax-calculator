@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { ChevronDown, Heart, Plus } from "lucide-react";
+import { FileText, ChevronDown, Heart, Plus } from "lucide-react";
 import { formatNumber, formatShortPercent as pct } from "@/lib/formatters";
 import type { Dict } from "@/lib/i18n";
 import type { Profile } from "@/lib/profile";
@@ -15,7 +15,7 @@ import { Choice, MoneyInput, Slider } from "./ui";
 const SLIDERS = ["inflation", "longPrices", "raise", "living", "level", "itemSize"];
 
 /** What can be changed on a view. Every change redraws the picture at once. */
-export function Controls({ d, id, list, tuning: t, profile, net, onTune, onProfile, onExtras, onCosts, link }: {
+export function Controls({ d, id, list, tuning: t, profile, net, onTune, onProfile, onExtras, onCosts, onReport, link }: {
   d: Dict;
   id: StageId;
   list: NonNullable<StageView["controls"]>;
@@ -26,6 +26,7 @@ export function Controls({ d, id, list, tuning: t, profile, net, onTune, onProfi
   onProfile: (p: Profile) => void;
   onExtras: () => void;
   onCosts: () => void;
+  onReport: () => void;
   link: () => string;
 }) {
   const one: Record<(typeof list)[number], () => React.ReactNode> = {
@@ -58,6 +59,11 @@ export function Controls({ d, id, list, tuning: t, profile, net, onTune, onProfi
     costs: () => (
       <button type="button" className="pill" onClick={onCosts}>
         <Plus className="h-5 w-5" strokeWidth={1.75} /> {d.costs.edit}
+      </button>
+    ),
+    report: () => (
+      <button type="button" className="pill report-pill" onClick={onReport}>
+        <FileText className="h-5 w-5" strokeWidth={1.75} /> {d.report.pill}
       </button>
     ),
     extras: () => (

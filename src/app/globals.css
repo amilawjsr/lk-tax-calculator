@@ -426,6 +426,9 @@ body {
 .controls > * {
   min-width: 0;
 }
+.deck[data-home="true"] .controls {
+  gap: 0.5rem;
+}
 .controls:has(.pill) {
   flex-wrap: wrap;
   gap: 0.5rem 1.5rem;
@@ -880,6 +883,57 @@ body {
   from {
     opacity: 0;
     transform: translateX(40px);
+  }
+}
+.report-pill {
+  background: var(--keep);
+  color: var(--ground);
+  font-weight: 600;
+}
+/* Short screens keep the picture. The Report tab is always there */
+@media (max-height: 640px) {
+  .deck .report-pill {
+    display: none;
+  }
+}
+.report-bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 0.75rem;
+  margin: 0 -0.75rem;
+  padding: 0.9rem 0.75rem;
+  background: var(--ground);
+}
+.report-pages {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(20rem, 100%), 1fr));
+  gap: 2rem 1.5rem;
+  padding-top: 0.5rem;
+}
+.report-pages li {
+  animation: rise 0.6s calc(var(--i) * 80ms) var(--ease-out-soft) both;
+}
+.report-page {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 794 / 1123;
+  border-radius: 0.6rem;
+  background: #fff;
+  box-shadow: 0 14px 44px rgb(0 0 0 / 0.28);
+}
+.report-page[data-blank] {
+  background: var(--lift);
+  box-shadow: none;
+  animation: waiting 1.2s ease-in-out infinite alternate;
+}
+@keyframes waiting {
+  to {
+    opacity: 0.45;
   }
 }
 .ghost-pill {
@@ -1480,7 +1534,7 @@ body {
 }
 .tabs {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
 }
 .tab {
   display: flex;

@@ -8,6 +8,8 @@ It opens on a **river of your money**. A month of pay comes in at the top. Tax, 
 
 Tap a stream to change it. The river answers at once. **Add my costs** opens the whole list, where costs can be named, added and removed. Until then the costs are examples, and the page says so. Pay and costs are kept on the device and never sent anywhere.
 
+**PDF report** turns the same numbers and pictures into five A4 pages: the month, the tax, the next steps, the future and other countries. The pages show on screen first. The file is made on the device, in the language in use.
+
 A short guide shows the gestures on the first visit. The hand button opens it again.
 
 | To do this | Do this |
