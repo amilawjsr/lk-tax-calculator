@@ -41,6 +41,17 @@ You can edit both ends of the dock: type what you earn, or type what you want to
 | What to do | Actions sized by yearly value, each a before and after run of the engine |
 | Tax dates | What is due next? |
 
+## Hosting
+
+Every push to `main`, and a run once a day for fresh figures, publishes to GitHub Pages and to Cloudflare Workers. Cloudflare needs two repository secrets, and is skipped until both exist:
+
+| Secret | Where to find it |
+| --- | --- |
+| `CLOUDFLARE_API_TOKEN` | Cloudflare, My Profile, API Tokens, with the **Edit Cloudflare Workers** template |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare, Workers & Pages, on the right |
+
+The address is `lk-tax.<your subdomain>.workers.dev`. For your own domain, add it to the Worker in Cloudflare and set the repository variable `SITE_URL` to it, so shared links show the right preview picture.
+
 ## Donations
 
 Put a PayPal.me address or a PayPal donation link in `src/lib/support.ts`. A donate button then appears at the top on wide screens, on the last stage, and in the list of stages. While the link is empty, no button is shown.

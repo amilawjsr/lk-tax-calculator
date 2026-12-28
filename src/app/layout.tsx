@@ -17,7 +17,7 @@ const tamil = Anek_Tamil({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://amilawjsr.github.io"),
+  metadataBase: new URL(process.env.SITE_URL || "https://amilawjsr.github.io"),
   twitter: { card: "summary_large_image" },
   title: "LK Tax: see where your salary goes",
   description:
