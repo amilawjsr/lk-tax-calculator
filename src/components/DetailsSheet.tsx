@@ -81,7 +81,7 @@ export function DetailsSheet({
           <div className="mt-6">
             {EXTRA_FIELDS.filter((f) => employee || !f.employeeOnly).map((f) => (
               <div key={f.key} className="flex items-center justify-between gap-6 border-b border-line py-4">
-                <label htmlFor={`extra-${f.key}`} className="leading-snug">
+                <label htmlFor={`extra-${f.key}`} className="min-w-0 leading-snug [overflow-wrap:anywhere]">
                   {w[f.key][0]}
                   <span className="block text-[0.95rem] text-soft">{w[f.key][1]}</span>
                 </label>
@@ -89,7 +89,7 @@ export function DetailsSheet({
                   id={`extra-${f.key}`}
                   value={profile.extras[f.key]}
                   onChange={(v) => onChange({ ...profile, extras: { ...profile.extras, [f.key]: v } })}
-                  className="w-32 shrink-0 border-b border-mute py-1 text-right text-xl font-medium focus:border-ink"
+                  className="w-28 shrink-0 sm:w-32 border-b border-mute py-1 text-right text-xl font-medium focus:border-ink"
                 />
               </div>
             ))}
@@ -101,7 +101,7 @@ export function DetailsSheet({
                 const [name, note] = employee ? w[key] : w.profit;
                 return (
                 <div key={key} className="flex items-center justify-between gap-6 border-b border-line py-4">
-                  <label htmlFor={`part-${key}`} className="leading-snug">
+                  <label htmlFor={`part-${key}`} className="min-w-0 leading-snug [overflow-wrap:anywhere]">
                     {name}
                     <span className="block text-[0.95rem] text-soft">
                       {note}
@@ -111,14 +111,14 @@ export function DetailsSheet({
                     id={`part-${key}`}
                     value={profile[key]}
                     onChange={(v) => onChange({ ...profile, [key]: v })}
-                    className="w-36 shrink-0 border-b border-mute py-1 text-right text-xl font-medium focus:border-ink"
+                    className="w-28 shrink-0 sm:w-36 border-b border-mute py-1 text-right text-xl font-medium focus:border-ink"
                   />
                 </div>
                 );
               })}
               {employee && (
                 <label className="flex min-h-14 cursor-pointer items-center justify-between gap-6 py-4">
-                  <span className="leading-snug">
+                  <span className="min-w-0 leading-snug [overflow-wrap:anywhere]">
                     {w.epf[0]}
                     <span className="block text-[0.95rem] text-soft">{w.epf[1]}</span>
                   </span>

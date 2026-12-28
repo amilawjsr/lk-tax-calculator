@@ -1,13 +1,14 @@
 {
   "name": "lk-tax-calculator",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start",
+    "start": "node e2e/serve.mjs",
     "lint": "eslint",
     "test": "vitest run",
+    "smoke": "node e2e/smoke.mjs",
     "data": "node scripts/update-world.mjs"
   },
   "dependencies": {
@@ -22,8 +23,10 @@
     "@types/node": "^22.20.8",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "axe-core": "4.14.1",
     "eslint": "^10",
     "eslint-config-next": "16.5.3",
+    "playwright": "1.63.0",
     "tailwindcss": "4.3.3",
     "typescript": "^5",
     "vitest": "^5.1.2"

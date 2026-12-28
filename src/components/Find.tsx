@@ -7,7 +7,7 @@ import { Flag, placesLike, plain, row, Screen, searchBox } from "./Place";
 import { ROOM_IDS, ROOMS, type StageId } from "./stages";
 
 /** Every view as the question it answers, and every country, in one search. With nothing typed it is the full index. */
-export function Find({ d, ids, here, onView, onPlace, onClose }: { d: Dict; ids: StageId[]; here: StageId; onView: (id: StageId) => void; onPlace: (id: PlaceId) => void; onClose: () => void }) {
+export function Find({ d, ids, here, onView, onPlace, onAbout, onClose }: { d: Dict; ids: StageId[]; here: StageId; onView: (id: StageId) => void; onPlace: (id: PlaceId) => void; onAbout: () => void; onClose: () => void }) {
   const [text, setText] = useState("");
   // Any word may match, so "tax phone" finds buying a phone from abroad
   const words = plain(text.trim()).split(/\s+/).filter(Boolean);
@@ -62,7 +62,7 @@ export function Find({ d, ids, here, onView, onPlace, onClose }: { d: Dict; ids:
           </section>
         ))}
       </div>
-      <p className="mx-3 mt-auto max-w-[60ch] pt-4 text-soft">{d.ui.advice}</p>
+      <p className="mx-3 mt-auto max-w-[60ch] pt-4 text-soft">{d.ui.advice} <button type="button" onClick={onAbout} className="cursor-pointer underline underline-offset-4">{d.about.line}</button></p>
     </Screen>
   );
 }

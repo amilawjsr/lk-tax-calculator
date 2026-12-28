@@ -31,7 +31,8 @@ jobs:
       - run: npm test
       - run: npm run build
         env:
-          DEPLOY_TARGET: github-pages
+          # Set the repository variable SITE_URL to move to another address
+          SITE_URL: ${{ vars.SITE_URL || 'https://amilawjsr.github.io/lk-tax-calculator' }}
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

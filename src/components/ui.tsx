@@ -173,7 +173,7 @@ export function MoneyInput({
         if (e.key === "Enter") e.currentTarget.blur();
       }}
       onChange={(e) => {
-        const digits = e.target.value.replace(/\D/g, "").slice(0, 10);
+        const digits = e.target.value.replace(/\D/g, "").slice(0, 9);
         setDraft(digits ? formatNumber(Number(digits)) : "");
         onChange(Number(digits || 0));
       }}

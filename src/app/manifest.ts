@@ -1,8 +1,9 @@
 import type { MetadataRoute } from "next";
+import { BASE_PATH } from "@/lib/site";
 
 export const dynamic = "force-static";
 
-const base = process.env.DEPLOY_TARGET === "github-pages" ? "/lk-tax-calculator" : "";
+const base = BASE_PATH;
 
 export default function manifest(): MetadataRoute.Manifest {
   return {

@@ -30,14 +30,38 @@ A short guide shows the gestures on the first visit. The hand button opens it ag
 | Income tax | Tax bands, your year in days, Budget 2027 |
 | Savings | Retirement (assumes 9% a year from a zero balance. EPF paid 10.75% for 2025), ten years |
 | Spending | Living costs, tax on shopping, buying from abroad, all your taxes |
+| Hidden truths | What reaches you of the next 100 your company spends, your pay under every tax law since 2018, tax that grows with no new law, EPF against prices, one pay or two, days of work behind a purchase |
 | Other countries | Side by side, world map, world ranking, groups, country by country, price history |
 | Moving abroad | Tax by country, what pay buys, best country, check an offer |
 | The tax system | Is it a good deal, where tax comes from |
 | What to do | Best steps by yearly value, tax dates |
 
+## Privacy and visitors
+
+Nobody's data is stored. Pay, costs, language and colours stay in the browser, and **About and privacy** has a button that erases them. There are no accounts, cookies, ads or trackers. The page carries a security policy (`src/lib/policy.ts`), so the browser blocks any address that is not on its short list.
+
+Visitors are counted by [Abacus](https://github.com/JasonLovesDoggo/abacus), a free public counter. Each browser adds one, once, and sends nothing else. The count began with version 1.0.0. If the service is down, the number is not shown and everything else works. A number nobody touches for six months is deleted by the service. To use another counter, change `src/lib/visitors.ts`.
+
 ## Hosting
 
 Every push to `main`, and a run once a day for fresh figures, publishes to GitHub Pages.
+
+### Moving to your own domain
+
+1. In the repository, open **Settings, Pages** and enter the domain. Point its DNS at GitHub as the page explains.
+2. In **Settings, Secrets and variables, Actions, Variables**, add `SITE_URL`, for example `https://lktax.example`.
+3. Run **Deploy to GitHub Pages** again.
+
+Links, the sitemap, the report, sharing pictures and the counter all follow `SITE_URL`. GitHub sends old links to the new address. Figures kept in a browser belong to the old address, so visitors enter their pay once more.
+
+## Checks
+
+| Command | What it does |
+| --- | --- |
+| `npm test` | Tax sums, sources and wording in three languages |
+| `npm run build` then `npm run smoke` | Opens every view in a real browser, in three languages, from a small phone to a desktop, with pay from 1 to 999,999,999. Fails on errors, cut-off words, sideways scrolling, blocked requests and accessibility faults |
+
+Both run on every pull request.
 
 ## Donations
 
@@ -59,6 +83,15 @@ Put a PayPal.me address or a PayPal donation link in `src/lib/support.ts`. A don
 | Capital gains | 15% from 3 June 2026 (Act No. 11 of 2026), 10% before |
 | Solar relief | Up to LKR 600,000 a year |
 | Approved charities | The lower of LKR 75,000 and one third of taxable income |
+
+### Hidden truths
+
+| Item | Rule or source |
+| --- | --- |
+| Earlier tax laws | Inland Revenue Act No. 24 of 2017 and its changes, for pay from a job. 2018 to 2019: 1,200,000 free, then 600,000 each at 4, 8, 12, 16 and 20%, balance 24%. From 1 January 2020: 3,000,000 free, then 3,000,000 each at 6 and 12%, balance 18%. From 1 January 2023: 1,200,000 free, then 500,000 each at 6 to 30%, balance 36% |
+| The same pay in another year | Today's pay divided by the IMF's yearly average price rises since then |
+| EPF interest | 9% for 2021 and 2022, 13% for 2023, 11% for 2024, 10.75% for 2025. Add each new year to `EPF_PAID` in `src/lib/truths.ts`. A test fails when one is missing |
+| Working days | 240 a year |
 
 ### VAT, imports and the state's money
 

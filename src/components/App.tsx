@@ -1,12 +1,14 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, ArrowRightLeft, FileText, Map as MapIcon, Minus, Play, Plus, Pointer, Search, SlidersHorizontal, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowRightLeft, FileText, Lightbulb, Map as MapIcon, Minus, Play, Plus, Pointer, Search, SlidersHorizontal, X } from "lucide-react";
 import { DEFAULT_PROFILE, grossForNet, grossOf, salaryOf, withGross, type Profile } from "@/lib/profile";
 import { decodeProfile, encodeProfile } from "@/lib/share";
 import { chooseUsState, taxed, type PlaceId } from "@/lib/world";
 import { readCosts, sumCosts, type Cost } from "@/lib/costs";
+import { keep, kept } from "@/lib/device";
 import { formatNumber } from "@/lib/formatters";
+import { About, useVisitors } from "./About";
 import { Coach, Nudge } from "./Coach";
 import { Controls } from "./Controls";
 import { DetailCard } from "./DetailCard";
@@ -40,20 +42,6 @@ interface Spot {
   n: number;
   move: Move;
 }
-/** Keeps things on this device. Private browsing may refuse, and then they last for the visit. */
-const keep = (key: string, value: string | null) => {
-  try {
-    if (value === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, value);
-  } catch {}
-};
-const kept = (key: string) => {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-};
 const START: Spot = { id: "home", trail: [], n: 0, move: { way: "in", x: 0, y: 0 } };
 
 export function App() {
@@ -63,7 +51,7 @@ export function App() {
   /** The furthest step, so Forward knows whether there is one */
   const [top, setTop] = useState(0);
   const [sheet, setSheet] = useState<DetailsTab | null>(null);
-  const [screen, setScreen] = useState<"find" | "compare" | "costs" | "report" | null>(null);
+  const [screen, setScreen] = useState<"find" | "compare" | "costs" | "report" | "about" | null>(null);
   const [tip, setTip] = useState<{ topic: string; x: number; y: number } | null>(null);
   /** Which step of the guided look is showing */
   const [tour, setTour] = useState<number | null>(null);
@@ -78,6 +66,7 @@ export function App() {
   const overlay = useRef<HTMLDivElement>(null);
   const hand = useRef<Stagehand>(null);
   const today = useToday();
+  const crowd = useVisitors();
   const { lang, setLang, d } = useLang();
 
   const salary = useMemo(() => salaryOf(profile), [profile]);
@@ -497,7 +486,7 @@ export function App() {
         <DotField scene={scene} sceneId={id} move={move} handRef={hand} focus={detail || open ? topic : (stop ?? (tip && (hint || id === "home") ? tip.topic : null))} open={!!detail || !!open || !!stop} />
 
         <header className="top">
-          <button type="button" onClick={() => goTo("home")} aria-label={d.stage.home} className="cursor-pointer">
+          <button type="button" onClick={() => goTo("home")} aria-label={`LK Tax. ${d.stage.home}`} className="cursor-pointer">
             <Logo />
           </button>
           <nav aria-label={room ? d.rooms[room] : d.stage.home} className="rail">
@@ -513,8 +502,9 @@ export function App() {
             )}
             {id === "home" && (
               <div className="chips">
-                {ROOM_IDS.filter((k) => (ROOMS[k] as StageId[]).some((v) => ids.includes(v))).map((k) => (
+                {HOME_CHIPS.filter((k) => (ROOMS[k] as StageId[]).some((v) => ids.includes(v))).map((k) => (
                   <Chip key={k} on={false} onPick={() => goTo((ROOMS[k] as StageId[]).find((v) => ids.includes(v))!)}>
+                    {k === "hidden" && <Lightbulb aria-hidden className="mr-1.5 inline h-[1.1rem] w-[1.1rem] align-[-0.2em]" strokeWidth={1.75} />}
                     {d.rooms[k]}
                   </Chip>
                 ))}
@@ -698,17 +688,27 @@ export function App() {
             <Tab icon={<SlidersHorizontal strokeWidth={1.6} />} text={d.nav.numbers} onPick={() => setSheet("parts")} />
             <Tab icon={<FileText strokeWidth={1.6} />} text={d.report.tab} onPick={() => setScreen("report")} />
           </nav>
+          <button type="button" data-hold className="imprint" onClick={() => setScreen("about")}>
+            {crowd && (
+              <>
+                <i aria-hidden /> {d.about.count(formatNumber(crowd.total))}
+                <span aria-hidden>·</span>
+              </>
+            )}
+            <span className="underline underline-offset-4">{d.about.line}</span>
+          </button>
         </footer>
       </main>
 
       {screen === "find" && (
-        <Find d={d} ids={ids} here={id} onClose={() => setScreen(null)} onPlace={compare}
+        <Find d={d} ids={ids} here={id} onAbout={() => setScreen("about")} onClose={() => setScreen(null)} onPlace={compare}
           onView={(v) => {
             setScreen(null);
             goTo(v);
           }}
         />
       )}
+      {screen === "about" && <About d={d} onClose={() => setScreen(null)} />}
       {screen === "costs" && <CostsScreen d={d} costs={costs} own={!!choices.costs} net={salary.netMonthly} onCosts={setCosts} onClose={() => setScreen(null)} />}
       {screen === "report" && today && <ReportScreen input={{ d, lang, profile, salary, tuning, today }} onCosts={() => setScreen("costs")} onClose={() => setScreen((s) => (s === "report" ? null : s))} />}
       {screen === "compare" && (
@@ -720,6 +720,9 @@ export function App() {
     </>
   );
 }
+
+/** The room people do not know to look for comes first */
+const HOME_CHIPS = [...ROOM_IDS].sort((a, b) => Number(b === "hidden") - Number(a === "hidden"));
 
 function Tab({ icon, text, on, onPick }: { icon: React.ReactNode; text: string; on?: boolean; onPick: () => void }) {
   return (

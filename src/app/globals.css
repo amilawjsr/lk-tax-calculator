@@ -534,8 +534,22 @@ body {
   .words:has([data-sliders="2"] .pill) ul {
     display: none;
   }
+  /* Longer scripts need the lines that English does not */
+  .words:has(ul, .controls) .note:lang(si),
+  .words:has(ul, .controls) .note:lang(ta) {
+    display: none;
+  }
+  .words .display:lang(ta) {
+    font-size: 1.1rem;
+  }
+  .words .display:lang(si) {
+    font-size: 1.2rem;
+  }
 }
 @media (max-height: 480px) {
+  .words .display:lang(ta) {
+    --size: 0.62;
+  }
   .words .display {
     font-size: calc(1.45rem * var(--size, 1));
   }
@@ -1399,6 +1413,110 @@ body {
 @media (max-height: 600px) {
   .per {
     display: none;
+  }
+}
+
+/* On low screens a row of choices scrolls sideways, and the key to the colours gives way when there is a lot to set */
+@media (max-height: 600px) {
+  .words [role="group"] {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    white-space: nowrap;
+  }
+  .words [role="group"] > * {
+    flex-shrink: 0;
+  }
+  .words:has(.pill):has([role="group"]) > ul,
+  .words:has([role="group"]):has(.range) > ul {
+    display: none;
+  }
+  .words > ul:lang(ta),
+  .words > ul:lang(si) {
+    font-size: 0.8rem;
+    column-gap: 0.8rem;
+  }
+}
+@media (max-width: 374px) {
+  .tabs {
+    grid-template-columns: repeat(5, auto);
+  }
+  .tab:lang(ta) {
+    font-size: 0.68rem;
+  }
+}
+
+/* The last line of the page: who came, and what we keep */
+.imprint {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 1.75rem;
+  cursor: pointer;
+  font-size: 0.85rem;
+  line-height: 1.1;
+  color: var(--soft);
+}
+.imprint:hover {
+  color: var(--ink);
+}
+.imprint i {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--keep);
+}
+/* A phone keeps the room for the picture once you leave the map */
+@media (max-width: 699px) {
+  .deck:not([data-home="true"]) .imprint {
+    display: none;
+  }
+}
+@media (max-height: 599px) {
+  .imprint {
+    display: none;
+  }
+}
+.about {
+  padding: 1.5rem 0.75rem 0;
+  columns: 24rem 3;
+  column-gap: 3.5rem;
+  line-height: 1.45;
+}
+.about > section {
+  break-inside: avoid;
+  padding-bottom: 2.25rem;
+  max-width: 36rem;
+}
+.about h3 {
+  margin-bottom: 0.6rem;
+  font-size: 1.3rem;
+  font-weight: 600;
+}
+.about summary {
+  cursor: pointer;
+  min-height: 2rem;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.source {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--line);
+  line-height: 1.3;
+}
+.crowd circle {
+  animation: seed 0.5s var(--ease-out-soft) both;
+}
+@keyframes seed {
+  from {
+    opacity: 0;
+    transform: scale(0.2);
   }
 }
 
