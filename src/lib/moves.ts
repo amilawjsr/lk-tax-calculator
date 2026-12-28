@@ -10,7 +10,8 @@ import {
 import type { Dict } from "./i18n";
 import { OTHER_RATES } from "./tax-regimes";
 
-export type MoveId = Exclude<keyof Dict["moves"], "none" | "title">;
+type Words = Dict["moves"];
+export type MoveId = { [K in keyof Words]: Words[K] extends { ask: string } ? K : never }[keyof Words];
 
 /** An action worth taking. The words for it live in the dictionaries. */
 export interface Move {
@@ -19,6 +20,24 @@ export interface Move {
   value: number;
   /** The one figure its advice quotes */
   arg?: string;
+  /** Yearly LKR that has to be spent first */
+  spend?: number;
+}
+
+/** Things only some people do, the most common first. The rest follow from the user's own numbers. */
+const MAYBE: MoveId[] = ["costs", "claims", "donation", "solar"];
+export const isMaybe = (m: Move) => MAYBE.includes(m.id);
+/** What follows from the user's own numbers, best first, and then what only some people do. */
+export const sorted = (moves: Move[]): [Move[], Move[]] => [
+  moves.filter((m) => !isMaybe(m)),
+  moves.filter(isMaybe).sort((a, b) => MAYBE.indexOf(a.id) - MAYBE.indexOf(b.id)),
+];
+/** The raise that keeps up with prices is not a gain, so it is told on its own */
+export const isRaise = (m: Move) => m.id === "raise" || m.id === "rates";
+
+/** What a move gives, in one line. */
+export function gainOf(m: Move, d: Dict): string {
+  return d.moves[m.id].gain(n(isRaise(m) ? Math.round(m.value / 1200) * 100 : m.value), m.spend ? n(m.spend) : (m.arg ?? ""));
 }
 
 const withExtras = (p: Profile, patch: Partial<Profile["extras"]>): Profile => ({
@@ -77,6 +96,7 @@ export function findMoves(p: Profile, inflation: number): Move[] {
     if (saved > 1) {
       moves.push({
         id: "solar",
+        spend: OTHER_RATES.solarReliefMax - x.solar,
         value: saved,
       });
     }
@@ -90,6 +110,7 @@ export function findMoves(p: Profile, inflation: number): Move[] {
     if (saved > 1) {
       moves.push({
         id: "donation",
+        spend: OTHER_RATES.donationMax - x.donation,
         value: saved,
       });
     }
@@ -107,7 +128,6 @@ export function findMoves(p: Profile, inflation: number): Move[] {
       const viaPay = salaryOf({ ...p, variable: p.variable + claim });
       moves.push({
         id: "claims",
-        arg: pct(now.marginalTaxRate, 0),
         value: (cheaper.netMonthly - viaPay.netMonthly) * 12,
       });
     }

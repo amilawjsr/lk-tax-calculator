@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { ChevronDown, X } from "lucide-react";
+import { ArrowRightLeft, ChevronDown, X } from "lucide-react";
 import type { Dict } from "@/lib/i18n";
 import places from "@/data/places.json";
 import { known, members, PEER_IDS, REGION_IDS, TAXED, type GroupId, type PlaceId } from "@/lib/world";
@@ -99,7 +99,7 @@ export function PlaceList({ d, value, onPick, home, taxedOnly }: { d: Dict; valu
                   <li key={id}>
                     <button type="button" aria-pressed={id === value} onClick={() => onPick(id)} className={`${row} ${id === value ? "bg-lift font-semibold" : ""}`}>
                       <Flag id={id} className="h-5 w-[30px]" />
-                      <span className="min-w-0">{taxedOnly ? placeTitle(id, d) : d.place[id]}</span>
+                      <span className="min-w-0 [overflow-wrap:anywhere]">{taxedOnly ? placeTitle(id, d) : d.place[id]}</span>
                     </button>
                   </li>
                 ))}
@@ -112,23 +112,29 @@ export function PlaceList({ d, value, onPick, home, taxedOnly }: { d: Dict; valu
 }
 
 /** Shows the chosen country, and opens the full list. */
-export function PlacePicker({ d, value, onChange, home, taxedOnly }: { d: Dict; value: PlaceId; onChange: (id: PlaceId) => void; home?: boolean; taxedOnly?: boolean }) {
+export function PlacePicker({ d, value, onChange, home, taxedOnly, empty }: { /** Said in place of a country, until one is chosen */ empty?: string; d: Dict; value: PlaceId; onChange: (id: PlaceId) => void; home?: boolean; taxedOnly?: boolean }) {
   return (
     <Chooser
       d={d}
-      label={`${d.world.country}: ${d.place[value]}`}
+      label={empty ?? `${d.world.country}: ${d.place[value]}`}
       title={home ? d.world.country : d.nav.compareWith}
       button={
-        <>
-          <Flag id={value} className="h-4 w-6" />
-          {placeTitle(value, d)}
-        </>
+        empty ? (
+          <>
+            <ArrowRightLeft aria-hidden className="h-5 w-5" strokeWidth={1.75} /> {empty}
+          </>
+        ) : (
+          <>
+            <Flag id={value} className="h-4 w-6" />
+            {placeTitle(value, d)}
+          </>
+        )
       }
     >
       {(close) => (
         <PlaceList
           d={d}
-          value={value}
+          value={empty ? "LK" : value}
           home={home}
           taxedOnly={taxedOnly}
           onPick={(id) => {

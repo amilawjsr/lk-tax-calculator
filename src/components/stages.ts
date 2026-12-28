@@ -3,7 +3,7 @@ import { upcomingDates } from "@/lib/dates";
 import { formatCompactLKR, formatNumber as n, formatShortPercent as pct } from "@/lib/formatters";
 import { exampleCosts, sumCosts, vatOf, type Cost } from "@/lib/costs";
 import type { Dict } from "@/lib/i18n";
-import { findMoves, raiseImpact, type Move } from "@/lib/moves";
+import { findMoves, isRaise, raiseImpact, type Move } from "@/lib/moves";
 import {
   breakEvenRaise,
   compareContracts,
@@ -53,7 +53,6 @@ import {
 import {
   barScene,
   riverScene,
-  bubbleScene,
   columnScene,
   crowdScene,
   duelScene,
@@ -61,7 +60,6 @@ import {
   ladderScene,
   marksScene,
   monthScene,
-  packBubbles,
   packFaces,
   paydayScene,
   rankScene,
@@ -70,7 +68,7 @@ import {
   taxFreedomDate,
   wheelScene,
   yearScene,
-  type Bubble,
+  yearsScene,
   type DotKind,
   type Duel,
   type Face,
@@ -119,7 +117,8 @@ export interface Tuning {
   raise: number;
   /** Share of take-home that goes on living */
   living: number;
-  picked: string | null;
+  /** A second country next to the year of work */
+  beside: boolean;
   /** The user's own monthly costs. Until there are any, an example month */
   costs: Cost[] | null;
   /** Share of living costs that has VAT in it */
@@ -143,7 +142,7 @@ export const DEFAULT_TUNING: Tuning = {
   longPrices: Number((pricesAhead("LK") / 100).toFixed(3)),
   raise: 0.08,
   living: 0.6,
-  picked: null,
+  beside: false,
   costs: null,
   vatShare: 0.41,
   bill: 10_000,
@@ -176,11 +175,12 @@ export interface StageView {
   title: string;
   note?: string;
   legend?: Array<{ kind: DotKind; text: string }>;
-  controls?: Array<"mode" | "inflation" | "longPrices" | "group" | "taxGroup" | "measure" | "sort" | "rival" | "priority" | "level" | "place" | "offer" | "raise" | "living" | "extras" | "share" | "bill" | "item" | "itemPrice" | "itemSize" | "side" | "taxRival" | "costs" | "report">;
+  controls?: Array<"mode" | "inflation" | "longPrices" | "group" | "taxGroup" | "measure" | "sort" | "rival" | "priority" | "level" | "place" | "offer" | "raise" | "living" | "extras" | "share" | "bill" | "item" | "itemPrice" | "itemSize" | "side" | "taxRival" | "costs" | "report" | "beside">;
   scene: (rect: Rect) => Scene;
   /** Dots stand for rupees, so their worth can be told */
   rupees?: boolean;
-  bubbles?: (rect: Rect) => Bubble[];
+  /** Where the list of things to do goes */
+  steps?: (rect: Rect) => Rect;
   /** The words at the end of each stream of the river */
   tiles?: (rect: Rect) => Tile[];
   /** Every country as a round flag */
@@ -537,11 +537,24 @@ export function buildStage(
     case "days": {
       const days = taxDays(b);
       const epf = Math.round((b.employeeEpfMonthly / b.grossMonthly) * 365);
+      const other = offerPlace(t);
+      const o = wholeTax(other, b, t);
+      const theirs = { tax: Math.round(o.tax * 3.65), social: Math.round(o.social * 3.65) };
+      const until = (k: number) => (k > 0 ? d.days.until(taxFreedomDate(k, d)) : d.days.never);
       return {
         title: days > 0 ? d.days.title(taxFreedomDate(days, d)) : d.days.none,
-        note: d.days.note,
-        legend: legend(["tax", d.days.count(days, w.tax), days], ["epf", d.days.count(epf, w.epf), epf], ["keep", w.yours]),
-        scene: (r) => yearScene(r, b, d),
+        note: t.beside ? d.days.beside(d.place[other], until(theirs.tax)) + (theirs.social ? `. ${d.days.then(theirs.social)}` : "") : d.days.note,
+        legend: t.beside
+          ? legend(["tax", w.tax], ["epf", d.world.social], ["keep", w.yours])
+          : legend(["tax", d.days.count(days, w.tax), days], ["epf", d.days.count(epf, w.epf), epf], ["keep", w.yours]),
+        controls: ["beside"],
+        scene: (r) =>
+          t.beside
+            ? yearsScene(r, [
+                { id: "LK", label: d.place.LK, cap: until(days), tax: days, social: epf },
+                { id: other, label: placeTitle(other, d), cap: until(theirs.tax), ...theirs },
+              ])
+            : yearScene(r, b, d),
       };
     }
 
@@ -933,16 +946,33 @@ export function buildStage(
     }
 
     case "moves": {
-      const moves = findMoves(p, t.inflation).slice(0, 7);
-      const pick = moves.find((m) => m.id === t.picked) ?? moves[0];
-      const words = pick && d.moves[pick.id];
-      const items = moves.map((m) => ({ id: m.id, value: m.value }));
+      const m = d.moves;
+      const moves = findMoves(p, t.inflation);
+      const raise = moves.find(isRaise);
+      const more = raise ? pct(breakEvenRaise(p, t.inflation)) : "";
+      const now = b.netMonthly;
+      const later = now / (1 + t.inflation);
+      const bars = [
+        { id: "today", t: `move:${raise?.id}`, label: m.today, cap: m.buys(n(now)), segs: segs(["keep", now, w.keep]) },
+        { id: "same", t: `move:${raise?.id}`, label: m.same, cap: m.lost(n(roundTo3(now - later))), segs: segs(["keep", later, w.keep], ["tax", now - later, w.tax]) },
+        { id: "more", t: `move:${raise?.id}`, label: m.more(more), cap: m.buys(n(now)), segs: segs(["keep", now, w.keep]) },
+      ];
+      const wide = (r: Rect) => r.w >= 720;
+      // Side by side, both start at the same height
+      const beside = (r: Rect) => ({ y: r.y + Math.max(0, (r.h - 480) / 2), h: Math.min(r.h, 480) });
+      const barsTall = (r: Rect) => (r.h < 230 ? 0 : Math.min(230, Math.max(150, r.h * 0.4)));
+      const under = (r: Rect) => barsTall(r) && barsTall(r) + 14;
+      const rest = moves.filter((k) => !isRaise(k));
       return {
-        title: pick ? d.moves.title(words.tag, n(pick.value)) : d.moves.none,
-        note: pick ? `${words.unit}. ${words.how(pick.arg ?? "")}` : undefined,
-        moves,
-        bubbles: (r) => packBubbles(r, items),
-        scene: (r) => bubbleScene(packBubbles(r, items), pick?.id ?? null),
+        title: !raise ? m.none : t.inflation < 0.0005 ? m.flat : m.title(pct(t.inflation), more),
+        note: raise ? m.note : undefined,
+        controls: ["inflation"],
+        moves: rest,
+        steps: (r) => (wide(r) ? { ...beside(r), x: r.x + r.w * 0.54, w: r.w * 0.46 } : { ...r, y: r.y + under(r), h: r.h - under(r) }),
+        scene: (r) => {
+          const box = wide(r) ? { ...beside(r), x: r.x, w: r.w * 0.48 } : { ...r, h: barsTall(r) };
+          return box.h && raise ? barScene(box, bars) : { dots: [], labels: [], shapes: [], hot: [] };
+        },
       };
     }
 

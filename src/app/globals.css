@@ -885,6 +885,62 @@ body {
     transform: translateX(40px);
   }
 }
+/* The list of things to do. It scrolls by itself where a screen is too short for it */
+.steps {
+  position: absolute;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  pointer-events: auto;
+  scrollbar-width: thin;
+  padding-bottom: 1rem;
+  /* Fades out at the foot, so it is seen to go on */
+  mask-image: linear-gradient(#000 calc(100% - 1.1rem), transparent);
+  line-height: 1.25;
+  animation: settle 0.6s var(--ease-out-soft) 0.3s both;
+}
+.steps h2 {
+  margin: 0.5rem 0 0.3rem;
+  color: var(--soft);
+}
+.steps section:first-child h2 {
+  margin-top: 0;
+}
+.steps ul {
+  display: grid;
+  gap: 0.4rem;
+}
+.steps button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 0.55rem 0.8rem;
+  border-radius: 1rem;
+  background: var(--lift);
+  text-align: left;
+  cursor: pointer;
+}
+.steps [data-short="true"] ul {
+  display: flex;
+  flex-wrap: wrap;
+}
+.steps [data-short="true"] button {
+  gap: 0.35rem;
+  padding: 0.4rem 0.7rem 0.4rem 0.55rem;
+  font-size: 0.88em;
+  border-radius: 1.3rem;
+  min-height: 2.6rem;
+}
+.steps [data-short="true"] b {
+  font-weight: 500;
+}
+.steps button:hover {
+  background: var(--line);
+}
+.steps b {
+  font-weight: 600;
+}
 .report-pill {
   background: var(--keep);
   color: var(--ground);
@@ -1556,6 +1612,7 @@ body {
   font-weight: 600;
 }
 .tab-icon {
+  flex-shrink: 0;
   display: grid;
   place-items: center;
   width: 3.4rem;

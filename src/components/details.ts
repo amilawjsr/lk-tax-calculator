@@ -1,7 +1,7 @@
 import { formatNumber as n, formatShortPercent as pct } from "@/lib/formatters";
 import { upcomingDates } from "@/lib/dates";
 import type { Dict } from "@/lib/i18n";
-import { findMoves, raiseImpact, type MoveId } from "@/lib/moves";
+import { findMoves, isRaise, raiseImpact, type MoveId } from "@/lib/moves";
 import { compareContracts, computeYear, grossOf, projectHorizon, salaryOf, scaleProfile, withGross, type Profile } from "@/lib/profile";
 import type { SalaryBreakdown } from "@/lib/tax-engine";
 import { CHARGES, insidePrice, ITEMS, landed, REVENUE, VAT, type ChargeId, type RevenueId } from "@/lib/spending";
@@ -506,13 +506,21 @@ export function detailOf(topic: string, stage: StageId, p: Profile, b: SalaryBre
     }
 
     case "move": {
-      const list = findMoves(p, t.inflation).slice(0, 7);
-      const m = list.find((k) => k.id === id);
+      const m = findMoves(p, t.inflation).find((k) => k.id === id);
       if (!m) return null;
       const words = d.moves[m.id];
+      const v = d.moves;
+      const real = b.netMonthly / (1 + t.inflation);
+      const rows = isRaise(m)
+        ? [row("ink", b.netMonthly, v.today), row("tax", real, v.same), row("keep", b.netMonthly, v.more(m.arg!))]
+        : m.spend
+          ? [row("ink", m.spend, v.spend), row("keep", m.value, v.back), row("tax", m.spend - m.value, v.real)]
+          : m.id === "claims"
+            ? [row("tax", 120_000 - m.value, v.added), row("keep", 120_000, v.repaid)]
+            : [];
       return {
-        title: words.tag, kind: "keep", figure: n(m.value), unit: words.unit, text: words.how(m.arg ?? ""),
-        sections: [{ title: d.stage.moves, rows: list.map((k) => row(k.id === id ? "keep" : "other", k.value, d.moves[k.id].tag, k.id === id ? undefined : `move:${k.id}`)) }],
+        title: words.ask, kind: "keep", figure: isRaise(m) ? m.arg! : n(m.value), unit: words.unit, text: words.how,
+        sections: [{ title: isRaise(m) ? l.buys : l.adds, rows }],
         links: (MOVE_LINKS[m.id] ?? ["year", "bands"]).map((to) => ({ to })),
       };
     }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findMoves } from "../moves";
+import { findMoves, sorted } from "../moves";
 import {
   DEFAULT_PROFILE,
   NO_EXTRAS,
@@ -156,6 +156,14 @@ describe("Moves", () => {
       expect(values.every((v) => v > 1)).toBe(true);
       expect(values).toEqual([...values].sort((a, b) => b - a));
     }
+  });
+
+  it("tells what follows from the pay apart from what only some people do", () => {
+    const [mine, maybe] = sorted(findMoves(at(400_000), 0.06));
+    expect(mine.map((m) => m.id)).toEqual(["raise", "budget"]);
+    expect(maybe.map((m) => m.id)).toEqual(["claims", "donation", "solar"]);
+    // A tax cut never pays for the whole of what was spent
+    for (const m of maybe) if (m.spend) expect(m.value).toBeLessThan(m.spend / 2);
   });
 
   it("offers nothing without income", () => {

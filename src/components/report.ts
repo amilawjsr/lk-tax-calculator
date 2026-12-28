@@ -2,7 +2,7 @@ import { sumCosts } from "@/lib/costs";
 import { upcomingDates } from "@/lib/dates";
 import { formatNumber as n, formatShortPercent as pct } from "@/lib/formatters";
 import type { Dict, Lang } from "@/lib/i18n";
-import { findMoves } from "@/lib/moves";
+import { findMoves, gainOf, isMaybe, sorted, type Move } from "@/lib/moves";
 import { writePdf, type PdfPage } from "@/lib/pdf";
 import { computeYear, type Profile } from "@/lib/profile";
 import type { SalaryBreakdown } from "@/lib/tax-engine";
@@ -81,7 +81,7 @@ export async function makeReport({ d, lang, profile, salary, tuning, today }: Re
   await document.fonts.ready;
 
   const ids = stageIds(profile, salary);
-  const view = (id: StageId) => buildStage(id, profile, salary, { ...tuning, picked: null }, today, d);
+  const view = (id: StageId) => buildStage(id, profile, salary, tuning, today, d);
   const flags = new Map(await Promise.all(["LK" as PlaceId, ...flagged([view("taxes"), view("versus"), view("total")])].map(loadFlag)));
 
   // ---- words
@@ -191,18 +191,6 @@ export async function makeReport({ d, lang, profile, salary, tuning, today }: Re
       if (more) write(k.sub!, x, top + 37, { size: 12.5, color: INK.soft, align: k.align, max: k.w });
     }
   };
-  /** Words against the right edge, over as many lines as they need. Gives back where the next line would start. */
-  const wrapRight = (words: string, x: number, y: number, max: number, ink: Ink) => {
-    font(ink.size, ink.weight ?? 400);
-    const lines = [""];
-    for (const word of words.split(" ")) {
-      const longer = `${lines[lines.length - 1]} ${word}`.trim();
-      if (lines[lines.length - 1] && ctx.measureText(longer).width > max) lines.push(word);
-      else lines[lines.length - 1] = longer;
-    }
-    lines.forEach((l, i) => write(l, x, y + i * ink.size * 1.3, { ...ink, align: "right" }));
-    return y + (lines.length - 1) * ink.size * 1.3;
-  };
   const legend = (list: Array<{ kind: DotKind; text: string }>, extra: string | null, y: number) => {
     let x = SIDE;
     for (const l of list) {
@@ -255,8 +243,8 @@ export async function makeReport({ d, lang, profile, salary, tuning, today }: Re
   const left = net - sumCosts(costs);
   // The same sum as on the page about tax, which counts no more spending than there is pay
   const allTax = (wholeTax("LK", salary, tuning).taken / 100) * salary.grossMonthly;
-  // Tapping a step on screen puts it first there. Here the best one leads
-  const moves = findMoves(profile, tuning.inflation).slice(0, 6);
+  const moves = findMoves(profile, tuning.inflation);
+  const groups: Array<[string, Move[]]> = [[d.moves.you, sorted(moves)[0]], [d.moves.maybe, sorted(moves)[1]]];
 
   page(r.pages[0], (y) => {
     y = section("home", y, 500);
@@ -276,12 +264,10 @@ export async function makeReport({ d, lang, profile, salary, tuning, today }: Re
     y += 122;
     write(r.short, SIDE, y + 14, { size: 17, weight: 600 });
     y += 32;
-    const told: Array<[StageId, DotKind, number]> = [["bands", "tax", 2], ["raise", "epf", 3], ["moves", "keep", 3], ["decade", "keep", 4], ["taxes", "ink", 5]];
+    const told: Array<[StageId, DotKind, number]> = [["bands", "tax", 2], ["raise", "epf", 3], ["decade", "keep", 4], ["taxes", "ink", 5]];
     for (const [id, kind, at] of told) {
       disc(SIDE + 6, y + 9, 6, INK[kind]);
-      // The best step is a sum of money, so say what it is
-      const said = id === "moves" && moves[0] ? `${view(id).title}. ${d.moves[moves[0].id].unit}` : view(id).title;
-      const next = wrap(said, SIDE + 26, y, WIDE - 110, { size: 16 });
+      const next = wrap(view(id).title, SIDE + 26, y, WIDE - 110, { size: 16 });
       write(r.page(at), W - SIDE, y + 14, { size: 12.5, color: INK.soft, align: "right" });
       y = next + 8;
     }
@@ -298,21 +284,18 @@ export async function makeReport({ d, lang, profile, salary, tuning, today }: Re
   page(r.pages[2], (y) => {
     y = section("raise", y, 320);
     write(r.best, SIDE, y + 16, { size: 20, weight: 600 });
-    y += 36;
-    const most = Math.max(...moves.map((m) => m.value), 1);
-    moves.forEach((m, i) => {
-      const words = d.moves[m.id];
-      disc(SIDE + 13, y + 14, 13, INK.keep);
-      write(String(i + 1), SIDE + 13, y + 19, { size: 14, weight: 600, color: INK.ground, align: "center" });
-      write(words.tag, SIDE + 40, y + 13, { size: 16, weight: 600 });
-      const end = wrap(words.how(m.arg ?? ""), SIDE + 40, y + 21, 420, { size: 13.5, color: INK.soft });
-      write(n(m.value), W - SIDE, y + 15, { size: 18, weight: 600, color: INK.keep, align: "right" });
-      const under = wrapRight(words.unit, W - SIDE, y + 33, 225, { size: 12.5, color: INK.soft }) + 9;
-      box(W - SIDE - 210, under, 210, 5, 2.5, INK.lift);
-      const bar = Math.max(4, (m.value / most) * 210);
-      box(W - SIDE - bar, under, bar, 5, 2.5, INK.keep);
-      y = Math.max(end, under + 6) + 16;
-    });
+    y += 34;
+    for (const [title, list] of groups) {
+      if (!list.length) continue;
+      write(title, SIDE, y + 14, { size: 14.5, color: INK.soft });
+      y += 26;
+      for (const m of list) {
+        disc(SIDE + 6, y + 9, 6, isMaybe(m) ? INK.other : INK.keep);
+        write(d.moves[m.id].ask, SIDE + 26, y + 14, { size: 15.5, weight: 600 });
+        y = wrap(`*${gainOf(m, d)}.* ${d.moves[m.id].how}`, SIDE + 26, y + 21, WIDE - 26, { size: 13, color: INK.soft }, 500) + 9;
+      }
+      y += 6;
+    }
     return y;
   });
 
