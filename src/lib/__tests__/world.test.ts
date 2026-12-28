@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_PROFILE, salaryOf, withGross } from "@/lib/profile";
 import { DICTS } from "@/lib/i18n";
-import map from "@/data/map.json";
+import map from "@/data/globe.json";
 import {
   against, askFor, atTheBank, COUNTRIES, country, home, incomeOf, known, measure, median, members, outcome, PEER_IDS, pricesAhead, pricesNow, rankPlaces, REGION_IDS, TAXED,
   typicalPay, WORLD, type CountryId,
@@ -107,7 +107,7 @@ describe("comparing countries", () => {
 
   it("puts every country in one region, on the map and named in three languages", () => {
     expect(REGION_IDS.flatMap(members).sort()).toEqual(known.filter((id) => id !== "LK").sort());
-    for (const id of known) expect((map.dots as Record<string, number[]>)[id]?.length, id).toBeGreaterThan(1);
+    for (const id of known) expect((map as Record<string, number[]>)[id]?.length, id).toBeGreaterThan(1);
     for (const g of PEER_IDS) expect(members(g).length, g).toBeGreaterThan(5);
     for (const [lang, d] of Object.entries(DICTS)) {
       for (const id of known) {

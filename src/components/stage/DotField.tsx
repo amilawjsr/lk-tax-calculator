@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import { strandAt, type DotKind, type DotTarget, type Scene } from "./scenes";
+import { useEffect, useRef, type RefObject } from "react";
+import { facing, onBall, strandAt, type DotKind, type DotTarget, type Scene } from "./scenes";
 
 type Rgb = [number, number, number];
 
@@ -29,6 +29,7 @@ interface Dot {
 const VARS: Record<DotKind, string> = {
   keep: "--keep",
   tax: "--tax",
+  vat: "--vat",
   epf: "--epf",
   boss: "--epf",
   other: "--mute",
@@ -48,24 +49,46 @@ function readPalette() {
 
 const DEPTH = 700;
 
+/** How a new picture arrives: closer in or further out from a point, or from the next one along. */
+export interface Move {
+  way: "in" | "out" | "next" | "back";
+  x: number;
+  y: number;
+}
+/** How large the new picture starts, before it settles at its true size. The words over it use the same figures */
+export const START_SIZE = { in: 0.45, out: 1.8, next: 1, back: 1 };
+export const LENS_TIME = 0.75;
+
+/** What the page can ask of the canvas between pictures. */
+export interface Stagehand {
+  /** Magnifies by `k`, then shifts */
+  setCam: (k: number, x: number, y: number) => void;
+  /** Turns the world by a drag of so many pixels */
+  turn: (dx: number, dy: number) => void;
+  /** Lets it roll on after the drag */
+  letGo: () => void;
+}
+
 /** One canvas, one crowd of dots. Scenes hand it targets and it does the travelling. */
 export function DotField({
   scene,
   sceneId,
-  forward,
+  move,
   focus,
   open,
+  handRef,
 }: {
   scene: Scene | null;
   sceneId: string;
-  forward: boolean;
+  move: Move;
   /** The topic to pick out. The rest dims, more so once its card is open */
   focus: string | null;
   open: boolean;
+  handRef: RefObject<Stagehand | null>;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const glowRef = useRef<HTMLCanvasElement>(null);
-  const engine = useRef<{ setScene: (s: Scene, id: string, forward: boolean) => void; setFocus: (t: string | null, dim: number) => void } | null>(null);
+  const engine = useRef<{ setScene: (s: Scene, id: string, move: Move) => void; setFocus: (t: string | null, dim: number) => void } | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -76,6 +99,7 @@ export function DotField({
 
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     let palette = readPalette();
+    let ground = getComputedStyle(document.documentElement).getPropertyValue("--ground");
     let dots: Dot[] = [];
     let target: Scene | null = null;
     let lastId = "";
@@ -90,6 +114,17 @@ export function DotField({
     /** Seconds until the last waiting dot sets off */
     let longest = 0;
     let awakeUntil = 0;
+    const cam = { k: 1, x: 0, y: 0 };
+    const lens = { from: 1, x: 0, y: 0, start: 0 };
+    /** Speed of the world, in degrees a second, and where it is asked to face */
+    const roll = { lon: 0, lat: 0, held: false, last: 0 };
+    /** Where the world faced in the last frame. Its dots are carried round with it, so names stay on them */
+    const faced = { ...facing };
+    let face: { lon: number; lat: number } | null = null;
+    /** Middle of the country picked out on the globe */
+    let spot: [number, number] | null = null;
+    let font = "sans-serif";
+    const small = { lon: 0, lat: 15 };
     const pointer = { x: -999, y: -999, tx: 0, ty: 0 };
 
     const resize = () => {
@@ -128,6 +163,17 @@ export function DotField({
         goal.x = g.cx + x;
         goal.y = g.cy + y;
         goal.z = z * 1.6 + x * lx + y * ly;
+      } else if (g.at === "globe") {
+        const q = onBall(g.ball, g.lon, g.lat, g.ball.small ? small : facing);
+        goal.x = q.x;
+        goal.y = q.y;
+        if (!g.ball.small && (faced.lon !== facing.lon || faced.lat !== facing.lat)) {
+          const before = onBall(g.ball, g.lon, g.lat, faced);
+          d.x += q.x - before.x;
+          d.y += q.y - before.y;
+        }
+        const front = q.z / g.ball.R;
+        goal.fade = front <= 0 ? 0 : 0.25 + 0.75 * Math.min(1, front * 1.6);
       } else {
         const u = (g.u + t * 0.07) % 1;
         goal.jump = u < d.u - 0.5;
@@ -150,6 +196,22 @@ export function DotField({
       const h = canvas.clientHeight;
       ctx.clearRect(0, 0, w, h);
       if (!target) return;
+
+      ctx.save();
+      ctx.translate(cam.x, cam.y);
+      ctx.scale(cam.k, cam.k);
+      const lensAge = still ? 1 : Math.min(1, Math.max(0, (now - lens.start) / 1000 / LENS_TIME));
+      const size = 1 + (lens.from - 1) * (1 - lensAge) ** 3;
+      ctx.translate(lens.x * (1 - size), lens.y * (1 - size));
+      ctx.scale(size, size);
+      // The pointer, as the picture sees it
+      const at = {
+        x: ((pointer.x - cam.x) / cam.k - lens.x * (1 - size)) / size,
+        y: ((pointer.y - cam.y) / cam.k - lens.y * (1 - size)) / size,
+      };
+
+      small.lon = t * 14;
+      if (target.globe) turnWorld(dt, still);
 
       const ease = still ? 1 : 1 - Math.exp(-dt * 6);
       shapeFade += (1 - shapeFade) * (still ? 1 : 1 - Math.exp(-dt * 2.6));
@@ -230,8 +292,8 @@ export function DotField({
         let x = d.ox + (d.x - d.ox) * near;
         let y = d.oy + (d.y - d.oy) * near;
         if (!still) {
-          const px = x - pointer.x;
-          const py = y - pointer.y;
+          const px = x - at.x;
+          const py = y - at.y;
           const dist = Math.hypot(px, py);
           if (dist < 64 && dist > 0.1) {
             const push = (1 - dist / 64) ** 2 * 18;
@@ -242,6 +304,7 @@ export function DotField({
         const shade = Math.min(1, Math.max(0.35, 1 + d.z / 120));
         const alpha = d.a * fade * shade * d.lit;
         const size = Math.max(0.3, d.r * near);
+        if (alpha < 0.02) continue;
         const rgb = `rgba(${d.c[0] | 0},${d.c[1] | 0},${d.c[2] | 0},${alpha})`;
         ctx.beginPath();
         if (d.hollow > 0.5 && size > 1.4) {
@@ -262,10 +325,102 @@ export function DotField({
           }
         }
       }
+      Object.assign(faced, facing);
+      if (target.globe) drawWorld(target.globe, t, still);
+      ctx.restore();
       light.clearRect(0, 0, glow.width, glow.height);
       light.drawImage(canvas, 0, 0, glow.width, glow.height);
       // Still pictures stop drawing once settled, which spares the battery
       if (!still && !document.hidden && (restless || now < awakeUntil || t < sceneStart + longest + 3)) frame = requestAnimationFrame(step);
+    };
+
+    /** Rolls on after a drag, or glides round to the country that was asked for */
+    const turnWorld = (dt: number, still: boolean) => {
+      if (face) {
+        const k = still ? 1 : 1 - Math.exp(-dt * 3.2);
+        const gap = ((((face.lon - facing.lon) % 360) + 540) % 360) - 180;
+        facing.lon += gap * k;
+        facing.lat += (face.lat - facing.lat) * k;
+        if (Math.abs(gap) < 0.05) face = null;
+      } else if (!roll.held) {
+        facing.lon += roll.lon * dt;
+        facing.lat = Math.max(-70, Math.min(70, facing.lat + roll.lat * dt));
+        const slow = Math.exp(-dt * 2.2);
+        roll.lon *= slow;
+        roll.lat *= slow;
+      }
+    };
+
+    /** The edge of the ball, a thread from home to the chosen country, and the names of both */
+    const drawWorld = (g: NonNullable<Scene["globe"]>, t: number, still: boolean) => {
+      const [r, gr, b] = palette.ink;
+      const ink = (a: number) => `rgba(${r},${gr},${b},${a})`;
+      const shine = ctx.createRadialGradient(g.cx - g.R * 0.4, g.cy - g.R * 0.45, g.R * 0.1, g.cx, g.cy, g.R);
+      shine.addColorStop(0, ink(0.1));
+      shine.addColorStop(1, ink(0.02));
+      ctx.beginPath();
+      ctx.arc(g.cx, g.cy, g.R + 3, 0, Math.PI * 2);
+      ctx.globalCompositeOperation = "destination-over";
+      ctx.fillStyle = shine;
+      ctx.fill();
+      ctx.globalCompositeOperation = "source-over";
+      ctx.strokeStyle = ink(0.22);
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      const home = onBall(g, g.home.lon, g.home.lat);
+      if (home.z > 0 && !still) {
+        for (let i = 0; i < 2; i++) {
+          const p = (t / 2.6 + i / 2) % 1;
+          ctx.beginPath();
+          ctx.arc(home.x, home.y, 6 + p * 34, 0, Math.PI * 2);
+          ctx.strokeStyle = ink((1 - p) ** 2 * 0.6);
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        }
+      }
+      if (spot) {
+        ctx.beginPath();
+        let down = false;
+        const rad = Math.PI / 180;
+        const vec = (lon: number, lat: number) => [Math.cos(lat * rad) * Math.cos(lon * rad), Math.cos(lat * rad) * Math.sin(lon * rad), Math.sin(lat * rad)];
+        const [a, z] = [vec(g.home.lon, g.home.lat), vec(...spot)];
+        const angle = Math.acos(Math.min(1, Math.max(-1, a[0] * z[0] + a[1] * z[1] + a[2] * z[2]))) || 0.001;
+        for (let i = 0; i <= 40; i++) {
+          const u = i / 40;
+          const [p, q] = [Math.sin((1 - u) * angle) / Math.sin(angle), Math.sin(u * angle) / Math.sin(angle)];
+          const v = a.map((k, n) => k * p + z[n] * q);
+          const lift = 1 + Math.sin(u * Math.PI) * Math.min(0.3, angle * 0.22);
+          const s = onBall(g, Math.atan2(v[1], v[0]) / rad, Math.asin(Math.min(1, Math.max(-1, v[2]))) / rad, facing, lift);
+          // Behind the ball it is hidden, unless it rises past the edge
+          if (s.z < 0 && Math.hypot(s.x - g.cx, s.y - g.cy) < g.R) down = false;
+          else if (down) ctx.lineTo(s.x, s.y);
+          else {
+            ctx.moveTo(s.x, s.y);
+            down = true;
+          }
+        }
+        ctx.strokeStyle = ink(0.95);
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+      const name = (text: string, lon: number, lat: number) => {
+        const p = onBall(g, lon, lat);
+        if (p.z < g.R * 0.1 || !text) return;
+        ctx.font = `600 15px ${font}`;
+        const wide = ctx.measureText(text).width;
+        const x = Math.min(canvas.clientWidth - wide - 14, Math.max(6, p.x - wide / 2));
+        ctx.fillStyle = ink(1);
+        ctx.beginPath();
+        ctx.roundRect(x - 8, p.y + 11, wide + 16, 25, 12);
+        ctx.fill();
+        ctx.fillStyle = ground;
+        ctx.textBaseline = "middle";
+        ctx.fillText(text, x, p.y + 24);
+      };
+      name(g.home.name, g.home.lon, g.home.lat);
+      const chosen = focused?.startsWith("country:") ? focused.slice(8) : "";
+      if (spot && chosen !== "LK") name(g.names[chosen] ?? "", ...spot);
     };
 
     const wake = () => {
@@ -279,6 +434,43 @@ export function DotField({
     /** A picture may have no dots for the topic, and then nothing dims */
     const settleFocus = () => {
       focused = wanted && target?.dots.some((d) => d.t === wanted) ? wanted : null;
+      spot = null;
+      if (!target?.globe || !focused) return;
+      // The dot nearest the middle, because the middle of a scattered country can be open sea
+      const mine = target.dots.flatMap((d) => (d.at === "globe" && d.t === focused ? [d] : []));
+      const [lon, lat] = [mine.reduce((s, d) => s + d.lon, 0) / mine.length, mine.reduce((s, d) => s + d.lat, 0) / mine.length];
+      const mid = mine.reduce((a, d) => (Math.hypot(d.lon - lon, d.lat - lat) < Math.hypot(a.lon - lon, a.lat - lat) ? d : a));
+      if (focused !== "country:LK") spot = [mid.lon, mid.lat];
+      // Hovering only names a country. Opening its card brings it to the front
+      if (dimTo < 0.5) {
+        const home = target.globe.home;
+        const way = ((((mid.lon - home.lon) % 360) + 540) % 360) - 180;
+        face = { lon: home.lon + way * 0.62, lat: (mid.lat + home.lat) / 2 };
+      }
+    };
+
+    handRef.current = {
+      setCam(k, x, y) {
+        Object.assign(cam, { k, x, y });
+        wake();
+      },
+      turn(dx, dy) {
+        const R = target?.globe?.R;
+        if (!R) return;
+        const now = performance.now();
+        const dt = Math.max(8, now - roll.last) / 1000;
+        const [lon, lat] = [(-dx / R / cam.k) * 57.3, (dy / R / cam.k) * 57.3];
+        facing.lon += lon;
+        facing.lat = Math.max(-70, Math.min(70, facing.lat + lat));
+        Object.assign(roll, { lon: Math.max(-260, Math.min(260, lon / dt)), lat: Math.max(-160, Math.min(160, lat / dt)), held: true, last: now });
+        face = null;
+        wake();
+      },
+      letGo() {
+        roll.held = false;
+        if (performance.now() - roll.last > 90) roll.lon = roll.lat = 0;
+        wake();
+      },
     };
 
     engine.current = {
@@ -288,11 +480,12 @@ export function DotField({
         settleFocus();
         wake();
       },
-      setScene(next, id, ahead) {
+      setScene(next, id, move) {
         const lastStart = lastId === "";
         const changed = id !== lastId && !lastStart;
         lastId = id;
         target = next;
+        font = getComputedStyle(document.body).fontFamily;
         settleFocus();
         restless = next.dots.some((d) => d.at !== "spot");
         shapes = next.shapes.map((s) => ({ ...s, path: new Path2D(s.d) }));
@@ -325,13 +518,32 @@ export function DotField({
             u: 0,
           });
         }
-        if (changed && !reduced.matches) {
-          // The crowd lifts off the screen and turns, then settles into the next picture
-          const turn = ahead ? 1 : -1;
+        if (changed) {
+          const from = START_SIZE[move.way];
+          // Keep every dot where it is on the screen while the camera jumps back or closer
           for (const d of dots) {
-            d.vx += (-(d.y - cy) * 2.4 - 260) * turn + (Math.random() - 0.5) * 240;
-            d.vy += (d.x - cx) * 2.4 * turn + (Math.random() - 0.5) * 240;
-            d.vz += 500 + Math.random() * 1900;
+            d.x = move.x + (d.x * cam.k + cam.x - move.x) / from;
+            d.y = move.y + (d.y * cam.k + cam.y - move.y) / from;
+          }
+          Object.assign(cam, { k: 1, x: 0, y: 0 });
+          Object.assign(lens, { from, x: move.x, y: move.y, start: performance.now() });
+          if (next.globe) {
+            // The world swings round to Sri Lanka
+            Object.assign(facing, { lon: next.globe.home.lon - (reduced.matches ? 0 : 110), lat: 12 });
+            Object.assign(faced, facing);
+            face = { lon: next.globe.home.lon, lat: 12 };
+            roll.lon = roll.lat = 0;
+          }
+          if (!reduced.matches) {
+            const side = move.way === "next" ? -1 : move.way === "back" ? 1 : 0;
+            for (const d of dots) {
+              // Going in, the crowd flies past you. Going out, it falls away
+              if (side) {
+                d.vx += side * (500 + Math.random() * 900);
+                d.vz += (Math.random() - 0.3) * 900;
+              } else d.vz += (move.way === "in" ? 1 : -1) * (300 + Math.random() * 1300);
+              d.vy += (Math.random() - 0.5) * 260;
+            }
           }
         }
         wake();
@@ -351,6 +563,7 @@ export function DotField({
     sizes.observe(canvas);
     const theme = new MutationObserver(() => {
       palette = readPalette();
+      ground = getComputedStyle(document.documentElement).getPropertyValue("--ground");
       wake();
     });
     theme.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
@@ -364,13 +577,14 @@ export function DotField({
       window.removeEventListener("pointermove", onPointer);
       document.removeEventListener("visibilitychange", wake);
       engine.current = null;
+      handRef.current = null;
       dots = [];
     };
-  }, []);
+  }, [handRef]);
 
   useEffect(() => {
-    if (scene) engine.current?.setScene(scene, sceneId, forward);
-  }, [scene, sceneId, forward]);
+    if (scene) engine.current?.setScene(scene, sceneId, move);
+  }, [scene, sceneId, move]);
 
   useEffect(() => {
     engine.current?.setFocus(focus, open ? 0.2 : 0.55);

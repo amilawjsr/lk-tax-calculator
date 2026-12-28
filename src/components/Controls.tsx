@@ -1,0 +1,141 @@
+"use client";
+
+import React, { useState } from "react";
+import { ChevronDown, Heart, Plus } from "lucide-react";
+import { formatNumber, formatShortPercent as pct } from "@/lib/formatters";
+import type { Dict } from "@/lib/i18n";
+import type { Profile } from "@/lib/profile";
+import { ITEM_IDS, ITEMS } from "@/lib/spending";
+import { SUPPORT_LINK } from "@/lib/support";
+import { country, MEASURES } from "@/lib/world";
+import { GroupPicker, PlacePicker } from "./Place";
+import { offerOf, offerPlace, priceOf, rival, SIDES, sizeOf, taxGroup, taxGroups, type SideId, type StageId, type StageView, type Tuning } from "./stages";
+import { Choice, MoneyInput, Slider } from "./ui";
+
+const SLIDERS = ["inflation", "longPrices", "raise", "living", "vatShare", "level", "itemSize"];
+
+/** What can be changed on a view. Every change redraws the picture at once. */
+export function Controls({ d, id, list, tuning: t, profile, net, onTune, onProfile, onExtras, link }: {
+  d: Dict;
+  id: StageId;
+  list: NonNullable<StageView["controls"]>;
+  tuning: Tuning;
+  profile: Profile;
+  net: number;
+  onTune: (patch: Partial<Tuning>) => void;
+  onProfile: (p: Profile) => void;
+  onExtras: () => void;
+  link: () => string;
+}) {
+  const one: Record<(typeof list)[number], () => React.ReactNode> = {
+    mode: () => (
+      <Choice label={d.ui.howEarn} value={profile.mode} onChange={(mode) => onProfile({ ...profile, mode })}
+        options={[{ id: "employee", text: d.ui.job }, { id: "foreign", text: d.ui.foreign }]} />
+    ),
+    inflation: () => <Slider label={d.ui.prices} min={0} max={20} step={0.1} value={t.inflation * 100} display={pct(t.inflation)} onChange={(v) => onTune({ inflation: v / 100 })} />,
+    longPrices: () => <Slider label={d.ui.prices} min={0} max={20} step={0.1} value={t.longPrices * 100} display={pct(t.longPrices)} onChange={(v) => onTune({ longPrices: v / 100 })} />,
+    raise: () => <Slider label={d.ui.yearlyRaise} min={0} max={25} step={0.5} value={t.raise * 100} display={pct(t.raise)} onChange={(v) => onTune({ raise: v / 100 })} />,
+    living: () => <Slider label={d.ui.livingCosts} min={10} max={id === "living" ? 150 : 100} value={t.living * 100} display={formatNumber(net * t.living)} onChange={(v) => onTune({ living: v / 100 })} />,
+    vatShare: () => <Slider label={d.total.vatShare} min={0} max={100} step={5} value={t.vatShare * 100} display={pct(t.vatShare, 0)} onChange={(v) => onTune({ vatShare: v / 100 })} />,
+    level: () => <Slider label={d.world.level} min={50} max={300} step={10} value={t.level * 100} display={pct(t.level, 0)} onChange={(v) => onTune({ level: v / 100 })} />,
+    group: () => <GroupPicker d={d} value={t.group} onChange={(group) => onTune({ group })} />,
+    taxGroup: () => <GroupPicker d={d} only={taxGroups} value={taxGroup(t)} onChange={(group) => onTune({ group })} />,
+    measure: () => <Pick label={d.world.by} value={t.measure} onChange={(measure) => onTune({ measure })} options={MEASURES.map((m) => ({ id: m, text: d.world.measures[m] }))} />,
+    sort: () => <Choice label={d.world.sort} value={t.sort} onChange={(sort) => onTune({ sort })} options={(["regions", "peers"] as const).map((m) => ({ id: m, text: d.world.sorts[m] }))} />,
+    side: () => <Choice label={d.versus.side} value={t.side} onChange={(side) => onTune({ side })} options={(Object.keys(SIDES) as SideId[]).map((m) => ({ id: m, text: d.versus.sides[m] }))} />,
+    priority: () => <Choice label={d.world.priority} value={t.priority} onChange={(priority) => onTune({ priority })} options={(["balanced", "pay", "tax", "prices"] as const).map((r) => ({ id: r, text: d.world.priorities[r] }))} />,
+    rival: () => <PlacePicker d={d} value={rival(t)} onChange={(place) => onTune({ place, offer: null })} />,
+    taxRival: () => <PlacePicker d={d} taxedOnly value={offerPlace(t)} onChange={(place) => onTune({ place, offer: null })} />,
+    place: () => <PlacePicker d={d} home={id === "prices"} taxedOnly={id === "offer"} value={id === "prices" ? t.place : offerPlace(t)} onChange={(place) => onTune({ place, offer: null })} />,
+    offer: () => <Money label={d.world.offer} unit={country(offerPlace(t)).currency} value={offerOf(t)} onChange={(offer) => onTune({ offer })} />,
+    bill: () => <Money label={d.shop.bill} unit="LKR" value={t.bill} onChange={(bill) => onTune({ bill })} />,
+    item: () => <Pick label={d.imports.item} value={t.item} onChange={(item) => onTune({ item, itemPrice: null, itemSize: null })} options={ITEM_IDS.map((k) => ({ id: k, text: d.imports.items[k] }))} />,
+    itemPrice: () => <Money label={d.imports.itemPrice} unit="LKR" value={priceOf(t)} onChange={(itemPrice) => onTune({ itemPrice })} />,
+    itemSize: () => {
+      const z = ITEMS[t.item].size;
+      return z && <Slider label={d.imports.sizes[z.unit]} min={z.min} max={z.max} step={z.step} value={sizeOf(t)} display={formatNumber(sizeOf(t))} onChange={(itemSize) => onTune({ itemSize })} />;
+    },
+    extras: () => (
+      <button type="button" className="pill" onClick={onExtras}>
+        <Plus className="h-5 w-5" strokeWidth={1.75} /> {d.ui.addIncome}
+      </button>
+    ),
+    share: () => (
+      <>
+        <Share d={d} link={link} />
+        <SupportLink d={d} />
+      </>
+    ),
+  };
+  return (
+    <div data-hold className="controls" data-sliders={list.filter((c) => SLIDERS.includes(c)).length}>
+      {list.map((c) => (
+        <React.Fragment key={c}>{one[c]()}</React.Fragment>
+      ))}
+    </div>
+  );
+}
+
+/** One choice from a list, using the phone's own picker. */
+function Pick<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: Array<{ id: T; text: string }>; onChange: (v: T) => void }) {
+  return (
+    <label className="pill relative">
+      <span className="sr-only">{label}</span>
+      <span aria-hidden>{options.find((o) => o.id === value)?.text}</span>
+      <ChevronDown aria-hidden className="h-4 w-4" strokeWidth={2} />
+      <select value={value} onChange={(e) => onChange(e.target.value as T)} className="absolute inset-0 cursor-pointer opacity-0">
+        {options.map((o) => (
+          <option key={o.id} value={o.id}>
+            {o.text}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function Money({ label, unit, value, onChange }: { label: string; unit: string; value: number; onChange: (v: number) => void }) {
+  return (
+    <label className="block leading-tight">
+      <span className="block text-[0.95rem] text-soft">{label}</span>
+      <span className="flex items-baseline gap-2 border-b border-mute text-lg font-semibold focus-within:border-ink">
+        {unit}
+        <MoneyInput label={label} value={value} onChange={onChange} className="w-32" />
+      </span>
+    </label>
+  );
+}
+
+/** Opens the maker's PayPal page in a new tab. Hidden until a link is set in lib/support.ts. */
+export function SupportLink({ d }: { d: Dict }) {
+  if (!SUPPORT_LINK) return null;
+  return (
+    <a href={SUPPORT_LINK} target="_blank" rel="noopener noreferrer" className="pill">
+      <Heart aria-hidden className="h-5 w-5 fill-current text-tax" strokeWidth={1.75} />
+      {d.ui.support}
+    </a>
+  );
+}
+
+function Share({ d, link }: { d: Dict; link: () => string }) {
+  const [state, setState] = useState<"idle" | "done" | "failed">("idle");
+  return (
+    <button
+      type="button"
+      className="pill"
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(link());
+          setState("done");
+        } catch {
+          setState("failed");
+        }
+      }}
+    >
+      <span aria-live="polite">
+        {state === "done" ? d.ui.shared : state === "failed" ? d.ui.shareFailed : d.ui.share}
+      </span>
+    </button>
+  );
+}
+

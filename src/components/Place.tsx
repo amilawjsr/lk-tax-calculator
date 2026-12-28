@@ -13,13 +13,30 @@ export function Flag({ id, className = "h-3 w-[18px]" }: { id: PlaceId; classNam
   return <img src={`flags/${id}.svg`} alt="" loading="lazy" className={`inline-block shrink-0 rounded-[2px] object-cover ${className}`} />;
 }
 
+/** A full screen over the page, with a title and a way out. Closes on Escape too. */
+export function Screen({ d, title, onClose, children }: { d: Dict; title: string; onClose: () => void; children: React.ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    ref.current?.showModal();
+  }, []);
+  return (
+    <dialog ref={ref} onClose={onClose} aria-label={title} className="whole">
+      <div className="flex min-h-full flex-col px-4 pb-8 pt-5 sm:px-12">
+        <div className="flex items-center justify-between pl-3">
+          <h2 className="text-2xl font-light">{title}</h2>
+          <button type="button" onClick={() => ref.current?.close()} className="icon shrink-0" aria-label={d.ui.close}>
+            <X className="h-6 w-6" strokeWidth={1.5} />
+          </button>
+        </div>
+        {children}
+      </div>
+    </dialog>
+  );
+}
+
 /** A pill that opens a full screen of choices. */
 function Chooser({ d, label, button, title, children }: { d: Dict; label: string; button: React.ReactNode; title: string; children: (close: () => void) => React.ReactNode }) {
   const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    if (open) ref.current?.showModal();
-  }, [open]);
   return (
     <>
       <button type="button" className="pill" onClick={() => setOpen(true)} aria-label={label}>
@@ -27,40 +44,80 @@ function Chooser({ d, label, button, title, children }: { d: Dict; label: string
         <ChevronDown aria-hidden className="h-4 w-4" strokeWidth={2} />
       </button>
       {open && (
-        <dialog ref={ref} onClose={() => setOpen(false)} aria-label={title} className="whole">
-          <div className="flex min-h-full flex-col px-4 pb-8 pt-5 sm:px-12">
-            <div className="flex items-center justify-between pl-3">
-              <h2 className="text-2xl font-light">{title}</h2>
-              <button type="button" onClick={() => ref.current?.close()} className="grid h-11 w-11 cursor-pointer place-items-center" aria-label={d.ui.close}>
-                <X className="h-6 w-6" strokeWidth={1.5} />
-              </button>
-            </div>
-            {children(() => setOpen(false))}
-          </div>
-        </dialog>
+        <Screen d={d} title={title} onClose={() => setOpen(false)}>
+          {children(() => setOpen(false))}
+        </Screen>
       )}
     </>
   );
 }
 
-const row = "flex min-h-12 w-full cursor-pointer items-center gap-3 rounded-full px-3 text-left leading-tight hover:bg-lift sm:text-lg";
+export const searchBox = "mx-3 my-4 max-w-md border-b border-mute bg-transparent py-2 text-xl outline-none placeholder:text-mute focus:border-ink";
+
+export const row = "flex min-h-12 w-full cursor-pointer items-center gap-3 rounded-full px-3 text-left leading-tight hover:bg-lift sm:text-lg";
 
 /** Letters without their accents, so "Turkiye" finds Türkiye */
-const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+export const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
-/** Shows the chosen country, and opens the full list with a search. */
-export function PlacePicker({ d, value, onChange, home, taxedOnly }: { d: Dict; value: PlaceId; onChange: (id: PlaceId) => void; home?: boolean; taxedOnly?: boolean }) {
-  const [find, setFind] = useState("");
-  const list = (taxedOnly ? (TAXED as PlaceId[]) : known).filter((id) => home || id !== "LK");
-  const wanted = plain(find.trim());
-  const hits = list
+/** Countries whose name fits what was typed */
+export const placesLike = (text: string, d: Dict, list: PlaceId[] = known) => {
+  const wanted = plain(text.trim());
+  return list
     .filter((id) => !wanted || [d.place[id], places[id].en, id].some((n) => plain(n).includes(wanted)))
     .sort((a, b) => d.place[a].localeCompare(d.place[b]));
+};
+
+/** Every country with a search on top. The ones people ask about most come first. */
+export function PlaceList({ d, value, onPick, home, taxedOnly }: { d: Dict; value: PlaceId; onPick: (id: PlaceId) => void; home?: boolean; taxedOnly?: boolean }) {
+  const [find, setFind] = useState("");
+  const hits = placesLike(find, d, (taxedOnly ? (TAXED as PlaceId[]) : known).filter((id) => home || id !== "LK"));
+  const parts = [
+    ...(find.trim() ? [] : [{ id: "popular", name: d.nav.popular, list: (["IN", "VN", ...members("popular")] as PlaceId[]).filter((id) => hits.includes(id)) }]),
+    ...REGION_IDS.map((region) => ({ id: region as string, name: d.world.groups[region], list: hits.filter((id) => places[id].region === region) })),
+  ];
+  return (
+    <>
+      <input
+        type="search"
+        value={find}
+        onChange={(e) => setFind(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && hits.length) onPick(hits[0]);
+        }}
+        placeholder={d.world.find}
+        aria-label={d.world.find}
+        className={searchBox}
+      />
+      {!hits.length && <p className="px-3 text-soft">{d.world.notFound}</p>}
+      {parts.map(
+        (part) =>
+          part.list.length > 0 && (
+            <section key={part.id} className="mt-4">
+              <h3 className="mx-3 border-b border-line pb-1 text-soft">{part.name}</h3>
+              <ul className="grid grid-cols-2 gap-x-2 py-2 sm:grid-cols-3 lg:grid-cols-5">
+                {part.list.map((id) => (
+                  <li key={id}>
+                    <button type="button" aria-pressed={id === value} onClick={() => onPick(id)} className={`${row} ${id === value ? "bg-lift font-semibold" : ""}`}>
+                      <Flag id={id} className="h-5 w-[30px]" />
+                      <span className="min-w-0">{taxedOnly ? placeTitle(id, d) : d.place[id]}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )
+      )}
+    </>
+  );
+}
+
+/** Shows the chosen country, and opens the full list. */
+export function PlacePicker({ d, value, onChange, home, taxedOnly }: { d: Dict; value: PlaceId; onChange: (id: PlaceId) => void; home?: boolean; taxedOnly?: boolean }) {
   return (
     <Chooser
       d={d}
       label={`${d.world.country}: ${d.place[value]}`}
-      title={d.world.country}
+      title={home ? d.world.country : d.nav.compareWith}
       button={
         <>
           <Flag id={value} className="h-4 w-6" />
@@ -68,48 +125,18 @@ export function PlacePicker({ d, value, onChange, home, taxedOnly }: { d: Dict; 
         </>
       }
     >
-      {(close) => {
-        const pick = (id: PlaceId) => {
-          onChange(id);
-          setFind("");
-          close();
-        };
-        return (
-          <>
-            <input
-              type="search"
-              value={find}
-              onChange={(e) => setFind(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && hits.length) pick(hits[0]);
-              }}
-              placeholder={d.world.find}
-              aria-label={d.world.find}
-              className="mx-3 my-4 max-w-md border-b border-mute bg-transparent py-2 text-xl outline-none placeholder:text-mute focus:border-ink"
-            />
-            {!hits.length && <p className="px-3 text-soft">{d.world.notFound}</p>}
-            {REGION_IDS.map((region) => {
-              const part = hits.filter((id) => places[id].region === region);
-              if (!part.length) return null;
-              return (
-                <section key={region} className="mt-4">
-                  <h3 className="mx-3 border-b border-line pb-1 text-soft">{d.world.groups[region]}</h3>
-                  <ul className="grid grid-cols-2 gap-x-2 py-2 sm:grid-cols-3 lg:grid-cols-5">
-                    {part.map((id) => (
-                      <li key={id}>
-                        <button type="button" aria-pressed={id === value} onClick={() => pick(id)} className={`${row} ${id === value ? "bg-lift font-semibold" : ""}`}>
-                          <Flag id={id} className="h-5 w-[30px]" />
-                          <span className="min-w-0">{taxedOnly ? placeTitle(id, d) : d.place[id]}</span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              );
-            })}
-          </>
-        );
-      }}
+      {(close) => (
+        <PlaceList
+          d={d}
+          value={value}
+          home={home}
+          taxedOnly={taxedOnly}
+          onPick={(id) => {
+            onChange(id);
+            close();
+          }}
+        />
+      )}
     </Chooser>
   );
 }

@@ -1,3 +1,4 @@
+import state from "@/data/state.json";
 import type { SalaryBreakdown } from "@/lib/tax-engine";
 import { country, taxed, TAXED, WORLD, type CountryId, type PlaceId } from "./places";
 
@@ -102,21 +103,43 @@ export function keptShare(id: PlaceId, b: SalaryBreakdown): number | null {
   return taxed(id) ? outcome(id, samePay(id, b.grossMonthly)).share : null;
 }
 
-/** What countries are compared by. More is better for income and take-home, less for prices. */
-export type Measure = "income" | "prices" | "tax";
-export const MEASURES: Measure[] = ["income", "prices", "tax"];
+/** Taxes on spending, and what the government gives back. Yearly World Bank figures are the newest since 2018. */
+interface StateData {
+  /** Usual rate of tax on shopping, % */
+  vat?: number;
+  /** Average customs duty, %, and its year */
+  duty?: [number, number];
+  /** Government spending on health and on schools, out of every 100 the country earns */
+  health?: number;
+  school?: number;
+}
+export const STATE = state as unknown as Partial<Record<PlaceId, StateData>>;
+
+/** What countries are compared by. */
+export const MEASURES = ["income", "prices", "tax", "vat", "duty", "health", "school"] as const;
+export type Measure = (typeof MEASURES)[number];
+/** For these, a lower figure is better for you. */
+export const lowWins = (by: Measure) => by === "prices" || by === "vat" || by === "duty";
 
 export function measure(id: PlaceId, by: Measure, b: SalaryBreakdown): number | null {
   if (by === "income") return incomeOf(id);
   if (by === "prices") return pricesNow(id).rate;
-  return keptShare(id, b);
+  if (by === "tax") return keptShare(id, b);
+  const s = STATE[id];
+  return (by === "duty" ? s?.duty?.[0] : s?.[by]) ?? null;
 }
 
 /** Is `v` better than Sri Lanka's figure (1), worse (-1), or close enough to call the same (0)? */
 export function against(v: number, mine: number, by: Measure): 1 | 0 | -1 {
-  const near = by === "income" ? mine * 0.03 : by === "prices" ? 0.25 : 0.005;
+  const near = { income: mine * 0.03, prices: 0.25, tax: 0.005, vat: 0.25, duty: 0.25, health: 0.1, school: 0.1 }[by];
   if (Math.abs(v - mine) <= near) return 0;
-  return v > mine === (by !== "prices") ? 1 : -1;
+  return v > mine === !lowWins(by) ? 1 : -1;
+}
+
+/** The share of pay left after income tax and social insurance goes on living. How much of the whole pay is lost to VAT there? */
+export function hiddenShare(id: PlaceId, kept: number, living: number, taxed: number): number {
+  const rate = (STATE[id]?.vat ?? 0) / 100;
+  return kept * living * taxed * (rate / (1 + rate));
 }
 
 export type Priority = "balanced" | "pay" | "tax" | "prices";

@@ -12,6 +12,7 @@ import type { DotKind } from "./stage/scenes";
 const BAR: Record<DotKind, string> = {
   keep: "bg-keep",
   tax: "bg-tax",
+  vat: "bg-vat",
   epf: "bg-epf",
   boss: "border-2 border-epf",
   other: "bg-mute",
@@ -68,7 +69,7 @@ export function DetailCard({
             {d.look.use}
           </button>
         )}
-        {detail.sections.map((s) => s.rows.length > 0 && <Section key={s.title} {...s} onOpen={onOpen} />)}
+        {detail.sections.map((s) => (s.rows.length > 0 || s.note) && <Section key={s.title} {...s} onOpen={onOpen} />)}
         {detail.links.length > 0 && (
           <nav aria-label={d.look.more} className="mt-6">
             <h3 className="text-soft">{d.look.more}</h3>

@@ -32,6 +32,7 @@ export function Swatch({ kind }: { kind: DotKind }) {
     ghost: "bg-mute opacity-55",
     keep: "bg-keep",
     tax: "bg-tax",
+    vat: "bg-vat",
     epf: "bg-epf",
     boss: "border-2 border-epf",
     other: "bg-mute",

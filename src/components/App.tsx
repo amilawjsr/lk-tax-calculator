@@ -1,250 +1,415 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, CircleHelp, Heart, LayoutGrid, Palette, Play, Plus, RotateCcw, SlidersHorizontal, X } from "lucide-react";
-import { formatNumber, formatShortPercent as pct } from "@/lib/formatters";
+import { ArrowLeft, ArrowRight, ArrowRightLeft, CircleHelp, Map as MapIcon, Minus, Plus, Search, SlidersHorizontal } from "lucide-react";
 import { DEFAULT_PROFILE, grossForNet, grossOf, salaryOf, withGross, type Profile } from "@/lib/profile";
 import { decodeProfile, encodeProfile } from "@/lib/share";
-import { DetailsSheet, type DetailsTab } from "./DetailsSheet";
-import { LANGUAGES, type Dict, type Lang } from "@/lib/i18n";
-import { country, MEASURES } from "@/lib/world";
-import { Logo } from "./Logo";
-import { THEMES, useCount, useLang, useRect, useTheme, useToday } from "./hooks";
-import { DotField } from "./stage/DotField";
-import { topicAt, type Scene, type SceneLabel } from "./stage/scenes";
+import type { PlaceId } from "@/lib/world";
+import { Controls } from "./Controls";
 import { DetailCard } from "./DetailCard";
 import { detailOf, type Detail } from "./details";
-import { SUPPORT_LINK } from "@/lib/support";
-import { Flag, GroupPicker, PlacePicker } from "./Place";
-import { buildStage, DEFAULT_TUNING, offerOf, offerPlace, PARTS, rival, stageIds, taxGroup, taxGroups, type StageId, type Tuning } from "./stages";
-import { Choice, MoneyInput, Num, Rich, SalarySlider, Slider, Swatch } from "./ui";
-
-/** Seconds each stage stays up while the story plays by itself. Payday needs time to pour. */
-const HOLD = 6.5;
-const HOLD_PAYDAY = 10;
+import { DetailsSheet, type DetailsTab } from "./DetailsSheet";
+import { Find } from "./Find";
+import { useLang, useRect, useToday } from "./hooks";
+import { Block, Label, Tip } from "./Labels";
+import { Logo } from "./Logo";
+import { Flag, PlaceList, Screen } from "./Place";
+import { DotField, LENS_TIME, START_SIZE, type Move, type Stagehand } from "./stage/DotField";
+import { topicAt } from "./stage/scenes";
+import { buildStage, DEFAULT_TUNING, rival, roomOf, ROOMS, stageIds, type StageId, type Tuning } from "./stages";
+import { Tools } from "./Tools";
+import { MoneyInput, Rich, SalarySlider, Swatch } from "./ui";
 
 /** Taps on these do their own job instead of opening a part of the picture. */
 const OWN_TAP = "button, a, input, label, select, dialog, [data-hold]";
+/** Closest you can look at a picture */
+const CLOSEST = 5;
+/** On the blueprint, coming this close opens the block you are looking at */
+const ENTER = 1.7;
+
+/** Where you are: a view, and the cards opened on it. `n` counts the steps taken, for Back and Forward. */
+interface Spot {
+  id: StageId;
+  trail: string[];
+  n: number;
+  move: Move;
+}
+const START: Spot = { id: "home", trail: [], n: 0, move: { way: "in", x: 0, y: 0 } };
 
 export function App() {
   const [profile, setProfile] = useState<Profile>(DEFAULT_PROFILE);
   const [tuning, setTuning] = useState<Tuning>(DEFAULT_TUNING);
-  const [at, setAt] = useState<{ id: StageId; forward: boolean }>({ id: "payday", forward: true });
-  const [playing, setPlaying] = useState(false);
-  /** Bumped to run a stage's animation again */
-  const [take, setTake] = useState(0);
+  const [spot, setSpot] = useState<Spot>(START);
+  /** The furthest step, so Forward knows whether there is one */
+  const [top, setTop] = useState(0);
   const [sheet, setSheet] = useState<DetailsTab | null>(null);
-  const [map, setMap] = useState(false);
+  const [screen, setScreen] = useState<"find" | "compare" | null>(null);
   const [tip, setTip] = useState<{ topic: string; x: number; y: number } | null>(null);
-  /** The open detail card, on top of the ones it was reached from */
-  const [trail, setTrail] = useState<string[]>([]);
-  /** Whether any part has been opened yet. Until then, a hint says that it can be */
-  const [looked, setLooked] = useState(false);
-  /** Whether the plain explanation of this stage is open */
   const [help, setHelp] = useState(false);
+  const [zoomed, setZoomed] = useState(false);
   const { ref: slot, rect } = useRect<HTMLDivElement>();
+  const deck = useRef<HTMLElement>(null);
+  const overlay = useRef<HTMLDivElement>(null);
+  const hand = useRef<Stagehand>(null);
   const today = useToday();
   const { lang, setLang, d } = useLang();
 
   const salary = useMemo(() => salaryOf(profile), [profile]);
   const ids = useMemo(() => stageIds(profile, salary), [profile, salary]);
-  const index = Math.max(0, ids.indexOf(at.id));
+  const index = Math.max(0, ids.indexOf(spot.id));
   const id = ids[index];
+  const { trail, move } = spot;
+  const room = roomOf(id);
+  const views = room ? (ROOMS[room] as StageId[]).filter((v) => ids.includes(v)) : [];
+  const after = ids[index + 1] ?? "home";
   const stage = useMemo(() => buildStage(id, profile, salary, tuning, today, d), [id, profile, salary, tuning, today, d]);
   const ready = rect && rect.w > 40 && rect.h > 40 && salary.grossMonthly > 0;
   const scene = useMemo(() => (ready ? stage.scene(rect) : null), [ready, stage, rect]);
+  const tiles = ready && stage.tiles ? stage.tiles(rect) : [];
   const bubbles = ready && stage.bubbles ? stage.bubbles(rect) : [];
   const faces = ready && stage.faces ? stage.faces(rect) : [];
   const topic = trail[trail.length - 1] ?? null;
   const tell = (name: string) => detailOf(name, id, profile, salary, tuning, today, d);
   const detail = topic ? tell(topic) : null;
   const hint = tip && !detail ? tell(tip.topic) : null;
+  const tune = (patch: Partial<Tuning>) => setTuning((t) => ({ ...t, ...patch }));
+
+  // The camera moves every frame, so it lives outside React and writes straight to the page
+  const cam = useRef({ k: 1, x: 0, y: 0 });
+  const setCam = useCallback((k: number, x: number, y: number) => {
+    if (k >= 1) {
+      // Never lose the picture off the edge
+      x = Math.min(0, Math.max(window.innerWidth * (1 - k), x));
+      y = Math.min(0, Math.max(window.innerHeight * (1 - k), y));
+    }
+    cam.current = { k, x, y };
+    hand.current?.setCam(k, x, y);
+    if (overlay.current) overlay.current.style.transform = k === 1 ? "" : `translate(${x}px, ${y}px) scale(${k})`;
+    setZoomed(k > 1.02);
+  }, []);
+  const zoomAt = useCallback(
+    (k: number, x: number, y: number) => {
+      const c = cam.current;
+      const next = Math.min(CLOSEST, k);
+      setCam(next, x - ((x - c.x) * next) / c.k, y - ((y - c.y) * next) / c.k);
+    },
+    [setCam]
+  );
+  const gliding = useRef(0);
+  const glideTo = (k: number, x: number, y: number) => {
+    cancelAnimationFrame(gliding.current);
+    const from = cam.current.k;
+    const start = performance.now();
+    const quick = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const tick = (now: number) => {
+      const t = quick ? 1 : Math.min(1, Math.max(0, (now - start) / 320));
+      zoomAt(from + (k - from) * (1 - (1 - t) ** 3), x, y);
+      if (t < 1) gliding.current = requestAnimationFrame(tick);
+    };
+    gliding.current = requestAnimationFrame(tick);
+  };
+  const middle = () => (rect ? { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 } : { x: window.innerWidth / 2, y: window.innerHeight / 2 });
+
+  /** Settles on a spot that was just reached, by a tap or by the browser's Back */
+  const arrive = useCallback(
+    (next: Spot) => {
+      cancelAnimationFrame(gliding.current);
+      // The canvas carries its own camera over into the move, so only the words are reset here
+      cam.current = { k: 1, x: 0, y: 0 };
+      if (overlay.current) overlay.current.style.transform = "";
+      setZoomed(false);
+      setTip(null);
+      setHelp(false);
+      setSpot(next);
+    },
+    []
+  );
+  const wayTo = useCallback(
+    (from: StageId, to: StageId): Move["way"] => (from === "home" ? "in" : to === "home" ? "out" : ids.indexOf(to) >= ids.indexOf(from) ? "next" : "back"),
+    [ids]
+  );
+  const entered = useRef<{ x: number; y: number } | null>(null);
+  const goTo = (to: StageId, cards: string[] = [], from?: { x: number; y: number }) => {
+    if (to === id && cards.join() === trail.join()) return arrive({ ...spot });
+    if (from) entered.current = from;
+    const point = from ?? entered.current ?? middle();
+    const next: Spot = { id: to, trail: cards, n: spot.n + 1, move: to === id ? move : { way: wayTo(id, to), ...point } };
+    window.history.pushState({ spot: next }, "");
+    setTop(next.n);
+    arrive(next);
+  };
+
+  // The browser's own Back and Forward, and the phone's back gesture, walk the same path
+  useEffect(() => {
+    const onPop = (e: PopStateEvent) => {
+      const to: Spot = e.state?.spot ?? START;
+      const point = entered.current ?? { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+      arrive({ ...to, move: to.id === spot.id ? spot.move : { way: wayTo(spot.id, to.id), ...point } });
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [arrive, spot, wayTo]);
 
   // A shared link carries its figures after the #. Read once, after hydration.
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
       const shared = decodeProfile(window.location.hash);
       if (shared) setProfile(shared);
-      const wanted = new URLSearchParams(window.location.hash.slice(1)).get("at");
-      if (PARTS.flat().includes(wanted as StageId)) setAt({ id: wanted as StageId, forward: true });
+      const wanted = new URLSearchParams(window.location.hash.slice(1)).get("at") as StageId | null;
+      if (wanted && (wanted === "home" || roomOf(wanted))) setSpot({ ...START, id: wanted });
     });
     return () => cancelAnimationFrame(frame);
   }, []);
 
-  const goTo = useCallback(
-    (i: number) => {
-      const next = Math.min(ids.length - 1, Math.max(0, i));
-      setTip(null);
-      setHelp(false);
-      setTrail([]);
-      setAt({ id: ids[next], forward: next >= index });
-    },
-    [ids, index]
-  );
-  const last = index === ids.length - 1;
-  const hold = id === "payday" ? HOLD_PAYDAY : HOLD;
+  /** One level out: from a close look to the whole picture, from a card to its picture, from a view to the blueprint */
+  const further = () => {
+    if (cam.current.k > 1.05) {
+      const m = middle();
+      return glideTo(cam.current.k > 2.4 ? cam.current.k / 1.7 : 1, m.x, m.y);
+    }
+    setCam(1, 0, 0);
+    if (trail.length && spot.n > 0) window.history.back();
+    else if (trail.length) goTo(id);
+    else if (id !== "home") goTo("home");
+  };
+  const closer = () => {
+    const m = middle();
+    glideTo(Math.min(CLOSEST, cam.current.k * 1.7), m.x, m.y);
+  };
+  const beside = (step: 1 | -1) => goTo(ids[(index + step + ids.length) % ids.length]);
 
-  useEffect(() => {
-    if (!playing) return;
-    const timer = window.setTimeout(() => {
-      if (last) setPlaying(false);
-      else goTo(index + 1);
-    }, hold * 1000);
-    return () => window.clearTimeout(timer);
-  }, [playing, goTo, index, last, hold]);
+  const look = (name: string) => {
+    if (name.startsWith("move:")) tune({ picked: name.slice(5) });
+    goTo(id, [name]);
+  };
+  const closeCards = () => (spot.n >= trail.length ? window.history.go(-trail.length) : goTo(id));
 
-  const playStory = () => {
-    goTo(0);
-    setTake((n) => n + 1);
-    setPlaying(true);
+  /** From the screen to the picture, wherever the camera is */
+  const inside = (x: number, y: number) => ({ x: (x - cam.current.x) / cam.current.k, y: (y - cam.current.y) / cam.current.k });
+  const topicUnder = (x: number, y: number) => {
+    const p = inside(x, y);
+    return scene && topicAt(scene, p.x, p.y);
+  };
+  const enterTile = (x: number, y: number) => {
+    const p = inside(x, y);
+    const k = tiles.find((q) => p.x >= q.x && p.x < q.x + q.w && p.y >= q.y && p.y < q.y + q.h);
+    if (k) goTo(k.to, [], { x, y });
+    return !!k;
   };
 
+  // Keys and the wheel are read from the window, with the newest handlers
+  const act = useRef({ further, closer, beside, zoomAt, enterTile });
   useEffect(() => {
-    if (sheet || map) return;
+    act.current = { further, closer, beside, zoomAt, enterTile };
+  });
+  const busy = !!sheet || !!screen;
+  useEffect(() => {
+    if (busy) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
       const el = e.target as HTMLElement;
-      if (el.closest("input, select, dialog")) return;
-      setPlaying(false);
-      if (e.key === "Escape") return setTrail([]);
-      const press = e.key === " " || e.key === "Enter";
-      if (press && el.closest("button, a")) return;
-      if (press || ["ArrowRight", "ArrowDown", "PageDown"].includes(e.key)) goTo(index + 1);
-      else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace"].includes(e.key)) goTo(index - 1);
-      else if (e.key === "Home") goTo(0);
-      else if (e.key === "End") goTo(ids.length - 1);
+      const typing = !!el.closest("input:not([type=range]), select, dialog");
+      if ((e.key === "k" && (e.metaKey || e.ctrlKey)) || (e.key === "/" && !typing)) {
+        e.preventDefault();
+        return setScreen("find");
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey || typing || el.closest("input")) return;
+      if (e.key === "ArrowRight" || e.key === "PageDown") act.current.beside(1);
+      else if (e.key === "ArrowLeft" || e.key === "PageUp") act.current.beside(-1);
+      else if (e.key === "Escape" || e.key === "Backspace" || e.key === "-") act.current.further();
+      else if (e.key === "+" || e.key === "=") act.current.closer();
       else return;
       e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [goTo, ids.length, index, map, sheet]);
+  }, [busy]);
 
-  // One flick of the wheel or trackpad is one stage, however long it coasts
-  const wheel = useRef({ last: 0, spent: false });
-  const onWheel = (e: React.WheelEvent) => {
-    const w = wheel.current;
-    if (e.timeStamp - w.last > 160) w.spent = false;
-    w.last = e.timeStamp;
-    const delta = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
-    if (w.spent || Math.abs(delta) < 8) return;
-    w.spent = true;
-    setPlaying(false);
-    goTo(index + Math.sign(delta));
+  // Wheel and trackpad: up comes closer to the pointer, down goes further out, sideways turns to the next view
+  const wheel = useRef({ last: 0, spent: false, out: 0 });
+  useEffect(() => {
+    const el = deck.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if ((e.target as HTMLElement).closest(".card, dialog")) return;
+      e.preventDefault();
+      const w = wheel.current;
+      if (e.timeStamp - w.last > 220) Object.assign(w, { spent: false, out: 0 });
+      w.last = e.timeStamp;
+      if (w.spent) return;
+      const a = act.current;
+      if (!e.ctrlKey && Math.abs(e.deltaX) > Math.abs(e.deltaY) * 1.5) {
+        if (Math.abs(e.deltaX) < 14) return;
+        w.spent = true;
+        return a.beside(e.deltaX > 0 ? 1 : -1);
+      }
+      const k = cam.current.k * Math.exp(-e.deltaY * (e.ctrlKey ? 0.012 : 0.0022));
+      if (k < 1 && cam.current.k <= 1) {
+        w.out += Math.abs(e.deltaY) * (e.ctrlKey ? 6 : 1);
+        if (w.out > 90) {
+          w.spent = true;
+          a.further();
+        }
+        return;
+      }
+      a.zoomAt(Math.max(1, k), e.clientX, e.clientY);
+      if (k > ENTER && a.enterTile(e.clientX, e.clientY)) w.spent = true;
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+
+  // Fingers and mouse: one drags, turns the world or swipes, two pinch, a short touch opens
+  const fingers = useRef(new Map<number, { x: number; y: number }>());
+  const drag = useRef<{ x: number; y: number; own: boolean; moved: boolean; pinch: boolean; turning: boolean } | null>(null);
+  const own = (e: React.SyntheticEvent) => {
+    const el = e.target as HTMLElement;
+    return !!el.closest(OWN_TAP) && !overlay.current?.contains(el);
   };
-
-  const press = useRef<{ x: number; y: number } | null>(null);
-  const own = (e: React.SyntheticEvent) => !!(e.target as HTMLElement).closest(OWN_TAP);
-  /** Starts a new trail from a part of the picture */
-  const look = (name: string) => {
-    setTip(null);
-    setHelp(false);
-    setPlaying(false);
-    setLooked(true);
-    setTrail([name]);
-    if (name.startsWith("move:")) setTuning((t) => ({ ...t, picked: name.slice(5) }));
-  };
-
   const onPointerDown = (e: React.PointerEvent) => {
-    // While the story plays, the first tap only stops it
-    if (playing) return setPlaying(false);
     if (own(e) || e.button !== 0) return;
-    press.current = { x: e.clientX, y: e.clientY };
+    cancelAnimationFrame(gliding.current);
+    fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (fingers.current.size > 1) {
+      if (drag.current) drag.current.pinch = drag.current.moved = true;
+      return;
+    }
+    const p = inside(e.clientX, e.clientY);
+    const g = scene?.globe;
+    drag.current = {
+      x: e.clientX, y: e.clientY, moved: false, pinch: false,
+      own: !!(e.target as HTMLElement).closest(OWN_TAP),
+      turning: !!g && Math.hypot(p.x - g.cx, p.y - g.cy) < g.R,
+    };
   };
   const onPointerMove = (e: React.PointerEvent) => {
-    if (e.pointerType !== "mouse") return;
-    const over = own(e) || !scene ? null : topicAt(scene, e.clientX, e.clientY);
-    setTip(over ? { topic: over, x: e.clientX, y: e.clientY } : null);
+    const was = fingers.current.get(e.pointerId);
+    const g = drag.current;
+    if (!was || !g) {
+      if (e.pointerType !== "mouse") return;
+      const over = own(e) ? null : topicUnder(e.clientX, e.clientY);
+      return setTip(over ? { topic: over, x: e.clientX, y: e.clientY } : null);
+    }
+    const now = { x: e.clientX, y: e.clientY };
+    if (fingers.current.size === 2) {
+      const other = [...fingers.current].find(([k]) => k !== e.pointerId)![1];
+      const c = cam.current;
+      const grow = Math.hypot(now.x - other.x, now.y - other.y) / Math.max(1, Math.hypot(was.x - other.x, was.y - other.y));
+      const k = Math.min(CLOSEST, Math.max(0.5, c.k * grow));
+      const [mx, my, wx, wy] = [(now.x + other.x) / 2, (now.y + other.y) / 2, (was.x + other.x) / 2, (was.y + other.y) / 2];
+      setCam(k, mx - ((wx - c.x) * k) / c.k, my - ((wy - c.y) * k) / c.k);
+      fingers.current.set(e.pointerId, now);
+      if (k > ENTER && enterTile(mx, my)) {
+        fingers.current.clear();
+        drag.current = null;
+      }
+      return;
+    }
+    if (!g.moved && Math.hypot(now.x - g.x, now.y - g.y) > 10) {
+      g.moved = true;
+      setTip(null);
+    }
+    if (g.moved && !g.pinch) {
+      if (g.turning) hand.current?.turn(now.x - was.x, now.y - was.y);
+      else if (cam.current.k > 1.02) setCam(cam.current.k, cam.current.x + now.x - was.x, cam.current.y + now.y - was.y);
+    }
+    fingers.current.set(e.pointerId, now);
   };
   const onPointerUp = (e: React.PointerEvent) => {
-    const p = press.current;
-    press.current = null;
-    if (!p) return;
-    const dx = e.clientX - p.x;
-    const dy = e.clientY - p.y;
-    if (Math.max(Math.abs(dx), Math.abs(dy)) > 40) {
-      const way = Math.abs(dx) > Math.abs(dy) ? dx : dy;
-      return goTo(index + (way < 0 ? 1 : -1));
+    if (!fingers.current.delete(e.pointerId)) return;
+    const g = drag.current;
+    if (!g || fingers.current.size) return;
+    if (g.turning) hand.current?.letGo();
+    // Kept a moment longer, so the click that follows a drag on a button is dropped
+    window.setTimeout(() => (drag.current = null));
+    if (g.pinch) {
+      if (cam.current.k < 0.86) further();
+      else if (cam.current.k < 1.06) setCam(1, 0, 0);
+      return;
     }
-    if (Math.hypot(dx, dy) > 12) return;
+    const [dx, dy] = [e.clientX - g.x, e.clientY - g.y];
+    if (g.moved) {
+      if (!g.turning && !zoomed && Math.abs(dx) > 44 && Math.abs(dx) > Math.abs(dy)) beside(dx < 0 ? 1 : -1);
+      return;
+    }
+    if (g.own) return;
     if (help) return setHelp(false);
-    const name = scene && topicAt(scene, e.clientX, e.clientY);
+    const name = topicUnder(e.clientX, e.clientY);
     if (name && tell(name)) look(name);
-    else setTrail([]);
+    else if (trail.length) closeCards();
   };
-  const onPointerCancel = () => {
-    press.current = null;
+  const onPointerCancel = (e: React.PointerEvent) => {
+    fingers.current.delete(e.pointerId);
+    drag.current = null;
     setTip(null);
   };
 
-  const tune = (patch: Partial<Tuning>) => setTuning((t) => ({ ...t, ...patch }));
   const follow = (to: Detail["links"][number]) => {
     if (to.patch) tune(to.patch);
-    if (ids.includes(to.to)) goTo(ids.indexOf(to.to));
+    if (ids.includes(to.to)) goTo(to.to);
+  };
+  /** Any country, from anywhere. Views that already show a second country stay where they are */
+  const compare = (place: PlaceId) => {
+    tune({ place, offer: null });
+    setScreen(null);
+    if (!stage.controls?.some((c) => c === "rival" || c === "taxRival" || c === "place")) goTo("versus");
   };
   const link = () => `${window.location.origin}${window.location.pathname}#${encodeProfile(profile)}`;
+  const names = `${id}-${lang}`;
+  const size = START_SIZE[move.way];
 
   return (
     <>
       <main
+        ref={deck}
         className="deck"
+        data-home={id === "home"}
         data-look={!!detail}
         data-near={!!hint}
-        onWheel={onWheel}
+        data-zoomed={zoomed}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerCancel}
         onPointerLeave={() => setTip(null)}
+        onClickCapture={(e) => {
+          if (!drag.current?.moved) return;
+          e.preventDefault();
+          e.stopPropagation();
+        }}
       >
-        <DotField scene={scene} sceneId={`${id}-${take}`} forward={at.forward} focus={detail ? topic : hint && tip ? tip.topic : null} open={!!detail} />
+        <DotField scene={scene} sceneId={id} move={move} handRef={hand} focus={detail ? topic : hint && tip ? tip.topic : null} open={!!detail} />
 
-        <header className="relative z-10 px-4 pt-3 sm:px-8">
-          <nav aria-label={d.ui.stages} className="flex gap-2 sm:gap-5">
-            {PARTS.map((part, k) => {
-              const steps = part.filter((s) => ids.includes(s));
-              const here = steps.includes(id);
-              return (
-                <div key={part[0]} className="chapter" data-here={here}>
-                  <div className="flex gap-[3px] sm:gap-1">
-                    {steps.map((s) => {
-                      const i = ids.indexOf(s);
-                      return (
-                        <button
-                          key={s}
-                          type="button"
-                          onClick={() => goTo(i)}
-                          aria-label={d.stage[s]}
-                          title={d.stage[s]}
-                          aria-current={i === index ? "step" : undefined}
-                          className="group h-5 min-w-0 flex-1 cursor-pointer"
-                        >
-                          <span className="block h-[3px] overflow-hidden rounded-full bg-line transition-transform group-hover:scale-y-200">
-                            <span
-                              key={playing && i === index ? "run" : "rest"}
-                              className={`block h-full origin-left bg-ink ${playing && i === index ? "filling" : "glide"} ${i <= index ? "" : "scale-x-0"}`}
-                              style={{ "--time": `${hold}s` } as React.CSSProperties}
-                            />
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <button type="button" onClick={() => goTo(ids.indexOf(steps[0]))} className="chapter-name">
-                    {d.groups[k]}
-                  </button>
-                </div>
-              );
-            })}
-          </nav>
-          <div className="flex items-center justify-between">
+        <header className="top">
+          <button type="button" onClick={() => goTo("home")} aria-label={d.stage.home} className="cursor-pointer">
             <Logo />
-            <Tools d={d} lang={lang} onLang={setLang} year={profile.year} onDetails={() => setSheet("parts")} onMap={() => setMap(true)} />
-          </div>
+          </button>
+          <nav aria-label={room ? d.rooms[room] : d.stage.home} className="rail">
+            {spot.n > 0 && (
+              <button type="button" className="icon shrink-0" onClick={() => window.history.back()} aria-label={d.nav.back} title={d.nav.back}>
+                <ArrowLeft className="h-5 w-5" strokeWidth={1.75} />
+              </button>
+            )}
+            {spot.n < top && (
+              <button type="button" className="icon -ml-2 shrink-0" onClick={() => window.history.forward()} aria-label={d.nav.forward} title={d.nav.forward}>
+                <ArrowRight className="h-5 w-5" strokeWidth={1.75} />
+              </button>
+            )}
+            {room && (
+              <div key={room} className="chips">
+                <span className="room">{d.rooms[room]}</span>
+                {views.map((v) => (
+                  <Chip key={v} on={v === id} onPick={() => goTo(v)}>
+                    {d.stage[v]}
+                  </Chip>
+                ))}
+              </div>
+            )}
+          </nav>
+          <Tools d={d} lang={lang} onLang={setLang} />
         </header>
 
         <div className="stage relative min-h-0 flex-1">
-          <section key={id} className="words" data-back={!at.forward}>
+          <section key={names} className="words" data-way={move.way}>
             <h1 className="display" aria-live="polite">
               <Rich text={stage.title} />
             </h1>
@@ -252,7 +417,7 @@ export function App() {
             {stage.legend && (
               <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-[0.95rem] lg:mt-6 lg:text-base">
                 {stage.legend.map((l) => (
-                  <li key={l.kind} className="flex items-center gap-2">
+                  <li key={l.text} className="flex items-center gap-2">
                     <Swatch kind={l.kind} />
                     {l.text}
                   </li>
@@ -260,113 +425,7 @@ export function App() {
               </ul>
             )}
             {stage.controls && (
-              <div data-hold className="controls">
-                {stage.controls.map((c) => {
-                  if (c === "mode")
-                    return (
-                      <Choice
-                        key={c}
-                        label={d.ui.howEarn}
-                        value={profile.mode}
-                        onChange={(mode) => setProfile({ ...profile, mode })}
-                        options={[
-                          { id: "employee", text: d.ui.job },
-                          { id: "foreign", text: d.ui.foreign },
-                        ]}
-                      />
-                    );
-                  if (c === "inflation")
-                    return (
-                      <Slider key={c} label={d.ui.prices} min={0} max={20} step={0.1} value={tuning.inflation * 100}
-                        display={pct(tuning.inflation)} onChange={(v) => tune({ inflation: v / 100 })} />
-                    );
-                  if (c === "longPrices")
-                    return (
-                      <Slider key={c} label={d.ui.prices} min={0} max={20} step={0.1} value={tuning.longPrices * 100}
-                        display={pct(tuning.longPrices)} onChange={(v) => tune({ longPrices: v / 100 })} />
-                    );
-                  if (c === "group")
-                    return <GroupPicker key={c} d={d} value={tuning.group} onChange={(group) => tune({ group })} />;
-                  if (c === "taxGroup")
-                    return <GroupPicker key={c} d={d} only={taxGroups} value={taxGroup(tuning)} onChange={(group) => tune({ group })} />;
-                  if (c === "measure")
-                    return (
-                      <Choice key={c} label={d.world.by} value={tuning.measure} onChange={(measure) => tune({ measure })}
-                        options={MEASURES.map((m) => ({ id: m, text: d.world.measures[m] }))} />
-                    );
-                  if (c === "sort")
-                    return (
-                      <Choice key={c} label={d.world.sort} value={tuning.sort} onChange={(sort) => tune({ sort })}
-                        options={(["regions", "peers"] as const).map((m) => ({ id: m, text: d.world.sorts[m] }))} />
-                    );
-                  if (c === "rival")
-                    return (
-                      <PlacePicker key={c} d={d} value={rival(tuning)}
-                        onChange={(place) => {
-                          tune({ place, offer: null });
-                          if (id !== "versus") goTo(ids.indexOf("versus"));
-                        }} />
-                    );
-                  if (c === "priority")
-                    return (
-                      <Choice key={c} label={d.world.priority} value={tuning.priority} onChange={(priority) => tune({ priority })}
-                        options={(["balanced", "pay", "tax", "prices"] as const).map((r) => ({ id: r, text: d.world.priorities[r] }))} />
-                    );
-                  if (c === "level")
-                    return (
-                      <Slider key={c} label={d.world.level} min={50} max={300} step={10} value={tuning.level * 100}
-                        display={pct(tuning.level, 0)} onChange={(v) => tune({ level: v / 100 })} />
-                    );
-                  if (c === "place")
-                    return (
-                      <PlacePicker key={c} d={d} home={id === "prices"} taxedOnly={id === "offer"} value={id === "prices" ? tuning.place : offerPlace(tuning)}
-                        onChange={(place) => tune({ place, offer: null })} />
-                    );
-                  if (c === "offer")
-                    return (
-                      <label key={c} className="block leading-tight">
-                        <span className="block text-[0.95rem] text-soft">{d.world.offer}</span>
-                        <span className="flex items-baseline gap-2 border-b border-mute text-lg font-semibold focus-within:border-ink">
-                          {country(offerPlace(tuning)).currency}
-                          <MoneyInput label={d.world.offer} value={offerOf(tuning)} onChange={(offer) => tune({ offer })} className="w-32" />
-                        </span>
-                      </label>
-                    );
-                  if (c === "raise")
-                    return (
-                      <Slider key={c} label={d.ui.yearlyRaise} min={0} max={25} step={0.5} value={tuning.raise * 100}
-                        display={pct(tuning.raise)} onChange={(v) => tune({ raise: v / 100 })} />
-                    );
-                  if (c === "living")
-                    return (
-                      <Slider key={c} label={d.ui.livingCosts} min={10} max={150} value={tuning.living * 100}
-                        display={formatNumber(salary.netMonthly * tuning.living)} onChange={(v) => tune({ living: v / 100 })} />
-                    );
-                  if (c === "extras")
-                    return (
-                      <button key={c} type="button" className="pill" onClick={() => setSheet("extras")}>
-                        <Plus className="h-5 w-5" strokeWidth={1.75} /> {d.ui.addIncome}
-                      </button>
-                    );
-                  if (c === "story")
-                    return (
-                      <div key={c} className="flex items-center gap-2">
-                        <button type="button" className="pill" onPointerDown={(e) => e.stopPropagation()} onClick={playStory}>
-                          <Play className="h-4 w-4 fill-current" strokeWidth={1.75} /> {d.ui.play}
-                        </button>
-                        <button type="button" className="icon" aria-label={d.ui.again} title={d.ui.again} onClick={() => setTake(take + 1)}>
-                          <RotateCcw className="h-5 w-5" strokeWidth={1.75} />
-                        </button>
-                      </div>
-                    );
-                  return (
-                    <React.Fragment key={c}>
-                      <Share d={d} link={link} />
-                      <SupportLink d={d} />
-                    </React.Fragment>
-                  );
-                })}
-              </div>
+              <Controls d={d} id={id} list={stage.controls} tuning={tuning} profile={profile} net={salary.netMonthly} onTune={tune} onProfile={setProfile} onExtras={() => setSheet("extras")} link={link} />
             )}
           </section>
           {detail && topic && (
@@ -374,242 +433,162 @@ export function App() {
               key={topic}
               d={d}
               detail={{ ...detail, links: detail.links.filter((k) => ids.includes(k.to) && k.to !== id) }}
-              onOpen={(name) => setTrail([...trail, name])}
-              onBack={trail.length > 1 ? () => setTrail(trail.slice(0, -1)) : undefined}
-              onClose={() => setTrail([])}
+              onOpen={(name) => goTo(id, [...trail, name])}
+              onBack={trail.length > 1 && spot.n > 0 ? () => window.history.back() : undefined}
+              onClose={closeCards}
               onGo={follow}
               onUse={(next) => {
                 setProfile(next);
-                setTrail([]);
+                closeCards();
               }}
             />
           )}
           <div ref={slot} className="slot" />
         </div>
 
-        {scene && (
-          <div className="pointer-events-none absolute inset-0 overflow-hidden">
-            {id === "globe" && detail && topic && <Arc scene={scene} to={topic} />}
-            {scene.labels.map((l) => (
-              <Label key={`${id}-${take}-${l.id}`} label={l} onLook={look} />
-            ))}
-            {faces.map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                tabIndex={f.id === "LK" ? 0 : -1}
-                aria-label={d.place[f.id]}
-                onClick={() => look(`country:${f.id}`)}
-                onPointerMove={(e) => e.pointerType === "mouse" && setTip({ topic: `country:${f.id}`, x: e.clientX, y: e.clientY })}
-                className="face"
-                data-lit={topic && detail && f.id !== "LK" ? topic === `country:${f.id}` : undefined}
-                style={{ width: f.r * 2, height: f.r * 2, translate: `${f.x - f.r}px ${f.y - f.r}px` }}
-              >
-                <Flag id={f.id} className="!block h-full w-full !rounded-full" />
-              </button>
-            ))}
-            {bubbles.map((b) => {
-              const move = stage.moves?.find((m) => m.id === b.id);
-              if (!move) return null;
-              const on = stage.moves && (tuning.picked ?? stage.moves[0].id) === b.id;
-              return (
+        <div ref={overlay} className="picture">
+          {scene && (
+            <div key={names} className="lens" style={{ "--from": size, "--time": `${LENS_TIME}s`, transformOrigin: `${move.x}px ${move.y}px` } as React.CSSProperties}>
+              {tiles.map((k) => (
+                <Block key={k.title} tile={k} onOpen={() => goTo(k.to, [], { x: k.x + k.w / 2, y: k.y + k.h / 2 })} />
+              ))}
+              {scene.labels.map((l) => (
+                <Label key={l.id} label={l} onLook={look} />
+              ))}
+              {faces.map((f) => (
                 <button
-                  key={b.id}
+                  key={f.id}
                   type="button"
-                  aria-pressed={on}
-                  onClick={() => look(`move:${b.id}`)}
-                  className="stage-label pointer-events-auto absolute grid cursor-pointer place-items-center rounded-full text-center leading-[1.15] hover:bg-lift"
-                  style={{ left: b.x - b.r + 8, top: b.y - b.r + 8, width: b.r * 2 - 16, height: b.r * 2 - 16, fontSize: Math.min(20, Math.max(13, b.r * 0.23)) }}
+                  tabIndex={f.id === "LK" ? 0 : -1}
+                  aria-label={d.place[f.id]}
+                  onClick={() => look(`country:${f.id}`)}
+                  onPointerMove={(e) => e.pointerType === "mouse" && setTip({ topic: `country:${f.id}`, x: e.clientX, y: e.clientY })}
+                  className="face"
+                  data-lit={topic && detail && f.id !== "LK" ? topic === `country:${f.id}` : undefined}
+                  style={{ width: f.r * 2, height: f.r * 2, translate: `${f.x - f.r}px ${f.y - f.r}px` }}
                 >
-                  <span className={`px-1 ${on ? "font-semibold" : ""}`}>{d.moves[move.id].tag}</span>
+                  <Flag id={f.id} className="!block h-full w-full !rounded-full" />
                 </button>
-              );
-            })}
-          </div>
-        )}
+              ))}
+              {bubbles.map((b) => {
+                const m = stage.moves?.find((k) => k.id === b.id);
+                if (!m) return null;
+                const on = stage.moves && (tuning.picked ?? stage.moves[0].id) === b.id;
+                return (
+                  <button
+                    key={b.id}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => look(`move:${b.id}`)}
+                    className="stage-label pointer-events-auto absolute grid cursor-pointer place-items-center rounded-full text-center leading-[1.15] hover:bg-lift"
+                    style={{ left: b.x - b.r + 8, top: b.y - b.r + 8, width: b.r * 2 - 16, height: b.r * 2 - 16, fontSize: Math.min(20, Math.max(13, b.r * 0.23)) }}
+                  >
+                    <span className={`px-1 ${on ? "font-semibold" : ""}`}>{d.moves[m.id].tag}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
 
         {tip && hint && <Tip detail={hint} x={tip.x} y={tip.y} />}
 
-        <footer className="relative z-10 px-3 pb-3 sm:px-8 sm:pb-6">
+        <footer className="foot">
           {help && (
             <div role="status" className="helper">
               {d.help[id]}
             </div>
           )}
-          <div className="hint pointer-events-none absolute inset-x-0 -top-7 flex items-center justify-center gap-4 text-[0.95rem]">
-            {(!looked || playing) && <p className="beckon">{playing ? d.ui.playing : d.ui.tap}</p>}
-            {!playing && (
-              <button type="button" aria-expanded={help} onClick={() => setHelp(!help)}
-                className="pointer-events-auto relative flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-soft after:absolute after:-inset-x-3 after:-inset-y-2.5 hover:text-ink">
-                <CircleHelp aria-hidden className="h-4 w-4" strokeWidth={1.75} />
-                {d.help.ask}
+          <div data-hold className="guide">
+            <button type="button" aria-expanded={help} onClick={() => setHelp(!help)} className="guide-link">
+              <CircleHelp aria-hidden className="h-[1.1rem] w-[1.1rem] shrink-0" strokeWidth={1.75} />
+              <span>{d.help.ask}</span>
+            </button>
+            <div className="zoom">
+              <button type="button" onClick={further} aria-label={d.nav.further} title={d.nav.further} disabled={id === "home" && !zoomed}>
+                <Minus className="h-5 w-5" strokeWidth={1.75} />
               </button>
-            )}
-          </div>
-          <div data-hold className="px-2 sm:hidden">
-            <SalarySlider label={d.ui.income} display={d.ui.aMonth} gross={grossOf(profile)} onChange={(v) => setProfile(withGross(profile, v))} />
-          </div>
-          <div className="flex items-center gap-2 sm:gap-4">
-            <button type="button" className="round" onClick={() => goTo(index - 1)} disabled={index === 0} aria-label={d.ui.previous}>
-              <ArrowLeft className="h-6 w-6" strokeWidth={1.5} />
-            </button>
-            <div data-hold className="mx-auto flex min-w-0 max-w-3xl flex-1 items-center justify-between gap-3 rounded-full bg-lift px-5 max-[359px]:gap-2 max-[359px]:px-3.5 max-[359px]:tracking-tight sm:gap-6 sm:px-7">
-              <Amount id="dock-earn" label={d.ui.earn} value={grossOf(profile)} onChange={(v) => setProfile(withGross(profile, v))} />
-              <div className="hidden min-w-0 flex-1 sm:block">
-                <SalarySlider label={d.ui.income} display={d.ui.aMonth} gross={grossOf(profile)} onChange={(v) => setProfile(withGross(profile, v))} />
-              </div>
-              <Amount
-                right
-                id="dock-keep"
-                label={d.ui.keep}
-                value={salary.netMonthly}
-                onChange={(v) => v > 0 && setProfile(withGross(profile, Math.round(grossForNet(profile, v))))}
-              />
+              <button type="button" onClick={closer} aria-label={d.nav.closer} title={d.nav.closer}>
+                <Plus className="h-5 w-5" strokeWidth={1.75} />
+              </button>
             </div>
-            <button
-              type="button"
-              className="round bg-ink text-ground"
-              onClick={() => goTo(last ? 0 : index + 1)}
-              aria-label={last ? d.ui.restart : d.ui.next(d.stage[ids[index + 1]])}
-            >
-              {last ? <RotateCcw className="h-5 w-5" strokeWidth={1.75} /> : <ArrowRight className="h-6 w-6" strokeWidth={1.75} />}
+            <button type="button" className="guide-link justify-end text-right" onClick={() => goTo(after)}>
+              <span>
+                <span className="text-soft">{d.nav.next}: </span>
+                {d.stage[after]}
+              </span>
+              <ArrowRight aria-hidden className="h-[1.1rem] w-[1.1rem] shrink-0" strokeWidth={1.75} />
             </button>
           </div>
+          <div data-hold className="dock">
+            <Amount id="dock-earn" label={d.ui.earn} value={grossOf(profile)} onChange={(v) => setProfile(withGross(profile, v))} />
+            <div className="dock-slide min-w-0 flex-1">
+              <SalarySlider label={d.ui.income} display={d.ui.aMonth} gross={grossOf(profile)} onChange={(v) => setProfile(withGross(profile, v))} />
+            </div>
+            <Amount
+              right
+              id="dock-keep"
+              label={d.ui.keep}
+              value={salary.netMonthly}
+              onChange={(v) => v > 0 && setProfile(withGross(profile, Math.round(grossForNet(profile, v))))}
+            />
+          </div>
+          <nav data-hold aria-label={d.stage.home} className="tabs">
+            <Tab on={id === "home"} icon={<MapIcon strokeWidth={1.6} />} text={d.nav.map} onPick={() => goTo("home")} />
+            <Tab icon={id === "versus" || tuning.place !== "LK" ? <Flag id={rival(tuning)} className="!h-[1.1rem] !w-[1.65rem]" /> : <ArrowRightLeft strokeWidth={1.6} />} text={d.nav.compare} onPick={() => setScreen("compare")} />
+            <Tab icon={<Search strokeWidth={1.6} />} text={d.nav.find} onPick={() => setScreen("find")} />
+            <Tab icon={<SlidersHorizontal strokeWidth={1.6} />} text={d.nav.numbers} onPick={() => setSheet("parts")} />
+          </nav>
         </footer>
       </main>
 
-      <StageMap d={d} open={map} ids={ids} index={index} onClose={() => setMap(false)}
-        onPick={(i) => {
-          setMap(false);
-          goTo(i);
-        }}
-      />
+      {screen === "find" && (
+        <Find d={d} ids={ids} here={id} onClose={() => setScreen(null)} onPlace={compare}
+          onView={(v) => {
+            setScreen(null);
+            goTo(v);
+          }}
+        />
+      )}
+      {screen === "compare" && (
+        <Screen d={d} title={d.nav.compareWith} onClose={() => setScreen(null)}>
+          <PlaceList d={d} value={rival(tuning)} onPick={compare} />
+        </Screen>
+      )}
       <DetailsSheet tab={sheet} onTab={setSheet} profile={profile} salary={salary} onChange={setProfile} onClose={() => setSheet(null)} />
     </>
   );
 }
 
-/** Words on the picture. Those that name a part of it are buttons, so the keyboard can open it too. */
-function Label({ label: l, onLook }: { label: SceneLabel; onLook: (topic: string) => void }) {
-  const Tag = l.t ? "button" : "div";
-  const tap = l.t ? { type: "button" as const, onClick: () => onLook(l.t!) } : {};
-  const live = l.t ? "pointer-events-auto cursor-pointer" : "";
-  const shift = l.align === "right" ? "-100%" : l.align === "left" ? "0" : "-50%";
-  if (l.count) {
-    return (
-      <Tag {...tap} className={`${live} absolute whitespace-nowrap text-center leading-tight`} style={{ left: l.x, top: l.y, transform: "translateX(-50%)" }}>
-        <div className="text-[1.15rem] font-semibold sm:text-2xl">
-          <Counted value={l.n ?? 0} wait={l.count.wait} time={l.count.time} />
-        </div>
-        <div className="text-[0.9rem] text-soft sm:text-base">
-          {l.kind && (
-            <span className="mr-1.5 inline-block align-middle leading-none">
-              <Swatch kind={l.kind} />
-            </span>
-          )}
-          {l.text}
-        </div>
-      </Tag>
-    );
-  }
-  const { flag } = l;
-  if (flag || (l.t && l.align === "left" && !l.value && !l.kind)) {
-    return (
-      <button
-        {...tap}
-        className="group pointer-events-auto absolute -my-1 cursor-pointer whitespace-nowrap py-1 text-[0.9rem] leading-tight sm:text-base [:lang(si)_&]:leading-[1.18]"
-        style={{ left: l.x, top: l.y, transform: `translateX(${shift})` }}
-      >
-        <span className="stage-label inline-block">
-        {flag && <Flag id={flag} className="mr-2 h-3 w-[18px] align-[-1px]" />}
-        <span className={`underline decoration-line underline-offset-4 group-hover:decoration-ink ${l.strong ? "font-medium" : "text-soft group-hover:text-ink"}`}>{l.text}</span>
-        </span>
-      </button>
-    );
-  }
-  if (l.big) {
-    return (
-      <Tag {...tap} className={`${live} absolute text-center`} style={{ left: l.x, top: l.y, transform: "translate(-50%, -50%)" }}>
-        <div className="stage-label">
-          <div className="font-semibold leading-none tracking-tight" style={{ fontSize: l.size }}>
-            <Num value={l.n ?? 0} />
-          </div>
-          <div className="mt-2 text-soft">{l.text}</div>
-        </div>
-      </Tag>
-    );
-  }
+function Tab({ icon, text, on, onPick }: { icon: React.ReactNode; text: string; on?: boolean; onPick: () => void }) {
   return (
-    <Tag
-      {...tap}
-      className={`${live} absolute whitespace-nowrap leading-tight [:lang(si)_&]:leading-[1.18] ${l.align === "right" ? "text-right" : l.align === "left" ? "" : "text-center"}`}
-      style={{ left: l.x, top: l.y, transform: `translateX(${shift})` }}
-    >
-      <div className="stage-label">
-        {l.value && <div className="text-[1.05rem] font-semibold sm:text-xl">{l.value}</div>}
-        {l.text && (
-          <div className={`text-[0.9rem] sm:text-base ${l.strong ? "font-medium" : "text-soft"}`}>
-            {l.kind && (
-              <span className="mr-1.5 inline-block align-middle leading-none">
-                <Swatch kind={l.kind} />
-              </span>
-            )}
-            {l.text}
-          </div>
-        )}
-      </div>
-    </Tag>
+    <button type="button" className="tab" aria-current={on ? "page" : undefined} onClick={onPick}>
+      <span aria-hidden className="tab-icon">
+        {icon}
+      </span>
+      {text}
+    </button>
   );
 }
 
-/** A thread from Sri Lanka to the country whose card is open. */
-function Arc({ scene, to }: { scene: Scene; to: string }) {
-  const spots = scene.dots.flatMap((k) => (k.at === "spot" && k.t === to ? [k] : []));
-  const from = scene.pulse;
-  if (!from || !spots.length || to === "country:LK") return null;
-  const mx = spots.reduce((s, k) => s + k.x, 0) / spots.length;
-  const my = spots.reduce((s, k) => s + k.y, 0) / spots.length;
-  // Land on a dot, because the middle of a scattered country can be open sea
-  const end = spots.reduce((a, k) => (Math.hypot(k.x - mx, k.y - my) < Math.hypot(a.x - mx, a.y - my) ? k : a));
-  const lift = Math.hypot(end.x - from.x, end.y - from.y) * 0.32;
+/** A sibling view. The open one scrolls itself into sight. */
+function Chip({ on, onPick, children }: { on: boolean; onPick: () => void; children: React.ReactNode }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    const box = el?.parentElement;
+    if (on && el && box) box.scrollTo({ left: el.offsetLeft - (box.clientWidth - el.offsetWidth) / 2, behavior: "smooth" });
+  }, [on]);
   return (
-    <svg aria-hidden className="absolute inset-0 h-full w-full">
-      <path key={to} className="arc" pathLength={1} d={`M${from.x} ${from.y}Q${(from.x + end.x) / 2} ${(from.y + end.y) / 2 - lift} ${end.x} ${end.y}`} />
-      <circle key={`${to}-end`} className="arc-end" cx={end.x} cy={end.y} r={9} />
-    </svg>
-  );
-}
-
-/** Climbs in step with the dots landing in its jar. Screen readers get the final figure. */
-function Counted({ value, wait, time }: { value: number; wait: number; time: number }) {
-  const shown = useCount(value, wait, time);
-  return (
-    <>
-      <span aria-hidden>{formatNumber(shown)}</span>
-      <span className="sr-only">{formatNumber(value)}</span>
-    </>
-  );
-}
-
-function Tip({ detail, x, y }: { detail: Detail; x: number; y: number }) {
-  const flip = typeof window !== "undefined" && x > window.innerWidth - 230;
-  return (
-    <div
-      role="status"
-      className="pointer-events-none absolute z-20 rounded-xl bg-ink px-4 py-3 text-[0.95rem] leading-snug text-ground"
-      style={{ left: x, top: Math.max(70, y - 24), transform: `translate(${flip ? "calc(-100% - 14px)" : "14px"}, -100%)` }}
-    >
-      <div>{detail.title}</div>
-      <div className="text-lg font-semibold">
-        {detail.figure} <span className="text-[0.95rem] font-normal">{detail.unit}</span>
-      </div>
-    </div>
+    <button ref={ref} type="button" className="chip" aria-current={on ? "page" : undefined} onClick={onPick}>
+      {children}
+    </button>
   );
 }
 
 function Amount({ id, label, value, onChange, right }: { id: string; label: string; value: number; onChange: (v: number) => void; right?: boolean }) {
   return (
-    <div className={`min-w-0 max-w-24 flex-1 py-1.5 leading-tight sm:w-24 ${right ? "text-right" : ""}`}>
+    <div className={`min-w-0 w-[5.6rem] shrink-0 py-1 leading-tight lg:w-28 ${right ? "text-right" : ""}`}>
       <label htmlFor={id} className="block text-[0.85rem] text-soft">
         {label}
       </label>
@@ -623,174 +602,3 @@ function Amount({ id, label, value, onChange, right }: { id: string; label: stri
   );
 }
 
-function Tools({
-  d,
-  lang,
-  onLang,
-  year,
-  onDetails,
-  onMap,
-}: {
-  d: Dict;
-  lang: Lang;
-  onLang: (l: Lang) => void;
-  year: Profile["year"];
-  onDetails: () => void;
-  onMap: () => void;
-}) {
-  const [colours, setColours] = useState(false);
-  const { theme, setTheme } = useTheme();
-  return (
-    <div data-hold className="relative -mr-2 flex items-center">
-      {year === "2027" && (
-        <button type="button" onClick={onDetails} className="mr-1 hidden min-h-11 cursor-pointer px-3 text-[0.95rem] underline underline-offset-4 sm:block">
-          {d.ui.rules2027}
-        </button>
-      )}
-      <div role="group" aria-label={d.ui.language} className="langs">
-        {LANGUAGES.map((l) => (
-          <button key={l.id} type="button" lang={l.id} aria-label={l.name} aria-pressed={l.id === lang} onClick={() => onLang(l.id)}>
-            <span>
-              <span className="sm:hidden">{l.short}</span>
-              <span className="hidden sm:inline">{l.name}</span>
-            </span>
-          </button>
-        ))}
-      </div>
-      {SUPPORT_LINK && (
-        <a href={SUPPORT_LINK} target="_blank" rel="noopener noreferrer" className="icon !hidden sm:!grid" aria-label={d.ui.support} title={d.ui.support}>
-          <Heart className="h-5 w-5 fill-current text-tax" strokeWidth={1.5} />
-        </a>
-      )}
-      <button type="button" onClick={onDetails} className="icon" aria-label={d.ui.details}>
-        <SlidersHorizontal className="h-5 w-5" strokeWidth={1.5} />
-      </button>
-      <button type="button" onClick={() => setColours(!colours)} className="icon" aria-label={d.ui.colours} aria-expanded={colours}>
-        <Palette className="h-5 w-5" strokeWidth={1.5} />
-      </button>
-      <button type="button" onClick={onMap} className="icon" aria-label={d.ui.stages}>
-        <LayoutGrid className="h-5 w-5" strokeWidth={1.5} />
-      </button>
-      {colours && (
-        <div role="group" aria-label={d.ui.colours} className="absolute right-0 top-12 z-30 grid grid-cols-5 gap-1 rounded-3xl bg-lift p-2">
-          {THEMES.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              aria-label={t.name}
-              aria-pressed={theme === t.id}
-              onClick={() => setTheme(t.id)}
-              className={`grid h-11 w-11 cursor-pointer place-items-center rounded-full border-2 ${theme === t.id ? "border-ink" : "border-transparent"}`}
-            >
-              <svg viewBox="0 0 32 32" className="h-8 w-8" aria-hidden>
-                <circle cx="16" cy="16" r="15.5" fill={t.ground} stroke="currentColor" strokeOpacity="0.3" />
-                <circle cx="11" cy="13" r="4" fill={t.keep} />
-                <circle cx="21" cy="13" r="4" fill={t.tax} />
-                <circle cx="16" cy="21.5" r="4" fill={t.epf} />
-              </svg>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** Opens the maker's PayPal page in a new tab. Hidden until a link is set in lib/support.ts. */
-function SupportLink({ d }: { d: Dict }) {
-  if (!SUPPORT_LINK) return null;
-  return (
-    <a href={SUPPORT_LINK} target="_blank" rel="noopener noreferrer" className="pill">
-      <Heart aria-hidden className="h-5 w-5 fill-current text-tax" strokeWidth={1.75} />
-      {d.ui.support}
-    </a>
-  );
-}
-
-function Share({ d, link }: { d: Dict; link: () => string }) {
-  const [state, setState] = useState<"idle" | "done" | "failed">("idle");
-  return (
-    <button
-      type="button"
-      className="pill"
-      onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(link());
-          setState("done");
-        } catch {
-          setState("failed");
-        }
-      }}
-    >
-      <span aria-live="polite">
-        {state === "done" ? d.ui.shared : state === "failed" ? d.ui.shareFailed : d.ui.share}
-      </span>
-    </button>
-  );
-}
-
-function StageMap({
-  d,
-  open,
-  ids,
-  index,
-  onPick,
-  onClose,
-}: {
-  d: Dict;
-  open: boolean;
-  ids: StageId[];
-  index: number;
-  onPick: (i: number) => void;
-  onClose: () => void;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (open && !el?.open) el?.showModal();
-    if (!open && el?.open) el?.close();
-  }, [open]);
-  return (
-    <dialog ref={ref} onClose={onClose} aria-label={d.ui.stages} className="whole">
-      <div className="flex min-h-full flex-col gap-6 px-6 pb-8 pt-5 sm:px-12">
-        <button type="button" onClick={onClose} aria-label={d.ui.close} className="-mr-3 grid h-11 w-11 cursor-pointer place-items-center self-end">
-          <X className="h-6 w-6" strokeWidth={1.5} />
-        </button>
-        <div className="my-auto grid gap-x-12 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
-          {PARTS.map((part, k) => (
-            <section key={k}>
-              <h2 className="mb-2 border-b border-line pb-2 text-soft">{d.groups[k]}</h2>
-              <ul>
-                {part.map((id) => {
-                  const i = ids.indexOf(id);
-                  if (i < 0) return null;
-                  return (
-                    <li key={id}>
-                      <button
-                        type="button"
-                        onClick={() => onPick(i)}
-                        aria-current={i === index ? "step" : undefined}
-                        className={`min-h-11 w-full cursor-pointer py-1.5 text-left text-2xl leading-snug transition-transform hover:translate-x-2 ${
-                          i === index ? "font-semibold" : "font-light"
-                        }`}
-                      >
-                        {d.stage[id]}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          ))}
-        </div>
-        {SUPPORT_LINK && (
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-            <SupportLink d={d} />
-            <p className="max-w-[46ch] text-soft">{d.ui.supportNote}</p>
-          </div>
-        )}
-        <p className="max-w-[60ch] text-soft">{d.ui.advice}</p>
-      </div>
-    </dialog>
-  );
-}
