@@ -5,26 +5,8 @@ import { formatNumber } from "@/lib/formatters";
 import { useCount } from "./hooks";
 import { Flag } from "./Place";
 import type { Detail } from "./details";
-import type { SceneLabel, Tile } from "./stage/scenes";
+import type { SceneLabel } from "./stage/scenes";
 import { Num, Swatch } from "./ui";
-
-/** A block of the blueprint. The river of dots on the canvas runs between them. */
-export function Block({ tile: k, onOpen }: { tile: Tile; onOpen: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onOpen}
-      className="block-tile"
-      data-kind={k.kind ?? "door"}
-      data-flat={k.w / k.h > 3.2}
-      style={{ left: k.x, top: k.y, width: k.w, height: k.h, "--c": k.kind ? `var(--${k.kind === "other" ? "mute" : k.kind})` : "var(--mute)", "--pad": `${k.pad ?? 0}px` } as React.CSSProperties}
-    >
-      <span className="tile-title">{k.title}</span>
-      {k.figure && <span className="tile-figure">{k.figure}</span>}
-      {k.sub && <span className="tile-sub">{k.sub}</span>}
-    </button>
-  );
-}
 
 /** Words on the picture. Those that name a part of it are buttons, so the keyboard can open it too. */
 export function Label({ label: l, onLook }: { label: SceneLabel; onLook: (topic: string) => void }) {

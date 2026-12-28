@@ -173,6 +173,7 @@
   --color-keep: var(--keep);
   --color-tax: var(--tax);
   --color-vat: var(--vat);
+  --color-cost: color-mix(in srgb, var(--vat), var(--ink));
   --color-epf: var(--epf);
   --font-sans: var(--font-yaldevi), var(--font-tamil), system-ui, sans-serif;
   --ease-out-soft: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -276,7 +277,7 @@ body {
   inset: 0;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow: clip;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
@@ -678,21 +679,6 @@ body {
   }
 }
 /* The plain explanation of a picture, just above the dock */
-.helper {
-  position: absolute;
-  z-index: 15;
-  left: 50%;
-  bottom: calc(100% + 0.4rem);
-  width: min(34rem, calc(100vw - 2rem));
-  padding: 1rem 1.25rem;
-  border-radius: 1.25rem;
-  background: var(--ink);
-  color: var(--ground);
-  font-size: 1.125rem;
-  line-height: 1.45;
-  translate: -50% 0;
-  animation: settle 0.35s var(--ease-out-soft) both;
-}
 /* The picture's words and buttons. The camera moves this layer and the canvas together */
 .picture {
   position: absolute;
@@ -727,105 +713,607 @@ body {
   background: var(--ground);
 }
 
-/* Blocks of the blueprint. Money is tinted with its own colour, doors are only outlined */
-.block-tile {
+/* Words at the end of each stream of the river */
+.stream {
   position: absolute;
   container-type: size;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
   justify-content: center;
-  gap: 0.1rem;
-  padding: 0 calc(0.5rem + var(--pad)) 0 0.75rem;
-  border-radius: 1.1rem;
-  border: 1.5px solid color-mix(in oklab, var(--c) 55%, transparent);
-  background: color-mix(in oklab, var(--c) 15%, var(--ground));
-  text-align: left;
-  line-height: 1.15;
+  line-height: 1.12;
   cursor: pointer;
   pointer-events: auto;
-  transition: background-color 0.25s, border-color 0.25s, transform 0.35s var(--ease-out-soft);
+  text-align: left;
+  border-radius: 0.9rem;
+  transition: opacity 0.3s;
 }
-.block-tile[data-kind="door"] {
-  border-color: var(--line);
-  background: transparent;
+.stream[data-align="right"] {
+  align-items: flex-end;
+  text-align: right;
 }
-.block-tile:hover {
-  background: color-mix(in oklab, var(--c) 28%, var(--ground));
-  border-color: var(--c);
-  transform: scale(1.02);
+.stream[data-align="center"] {
+  align-items: center;
+  text-align: center;
 }
-.block-tile[data-kind="door"]:hover {
-  background: color-mix(in oklab, var(--c) 14%, transparent);
-}
-.block-tile:active {
-  transform: scale(0.98);
-}
-.tile-title {
+.stream-name {
   max-width: 100%;
-  font-size: clamp(0.88rem, min(12cqw, 24cqh), 1.15rem);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--soft);
+  line-height: 1.35;
+  font-size: clamp(0.85rem, 30cqh, 1.1rem);
 }
-.block-tile[data-kind="door"] .tile-title {
-  font-size: clamp(0.9rem, min(11cqw, 27cqh), 1.3rem);
+.stream-figure {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
   font-weight: 600;
-  color: var(--ink);
+  letter-spacing: -0.015em;
+  font-size: clamp(1rem, 42cqh, 1.7rem);
 }
-.tile-figure {
-  font-size: clamp(1.12rem, min(21cqw, 42cqh), 3rem);
-  font-weight: 500;
-  line-height: 1.05;
-  letter-spacing: -0.02em;
-}
-.block-tile[data-kind="keep"] .tile-figure {
-  font-weight: 650;
-}
-.tile-sub {
-  max-width: 100%;
-  font-size: clamp(0.84rem, min(9cqw, 18cqh), 1rem);
+.stream-sub {
+  margin-top: 0.35rem;
   color: var(--soft);
+  font-size: 0.9rem;
 }
-.block-tile[data-flat="true"]:not([data-kind="door"]) {
+.stream[data-edit="true"] .stream-figure {
+  text-decoration: underline dotted var(--mute) 2px;
+  text-underline-offset: 0.22em;
+}
+.stream[data-edit="true"]:hover .stream-figure {
+  text-decoration-color: var(--ink);
+}
+.stream[data-line="true"] {
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
+  gap: 0.5rem;
 }
-.block-tile[data-flat="true"] .tile-figure {
-  font-size: clamp(1.05rem, min(60cqh, 13cqw), 2.6rem);
+.stream[data-line="true"][data-align="right"] {
+  flex-direction: row-reverse;
 }
-.block-tile[data-flat="true"]:not([data-kind="door"]) .tile-sub {
-  display: none;
+@media (orientation: landscape) and (min-width: 600px) {
+  .stream[data-line="true"] {
+    justify-content: flex-start;
+    gap: 0.8rem;
+  }
 }
-@container (max-height: 62px) {
-  .tile-sub {
+.stream[data-line="true"][data-align="center"] {
+  justify-content: center;
+}
+.stream[data-line="true"] .stream-name {
+  font-size: clamp(0.8rem, 55cqh, 1rem);
+}
+.stream[data-line="true"] .stream-figure {
+  font-size: clamp(0.9rem, 62cqh, 1.15rem);
+}
+.stream:is([data-id="tax"], [data-id="hand"], [data-id="left"]) .stream-figure {
+  color: var(--c);
+}
+.stream[data-id="earn"] .stream-figure,
+.stream[data-id="left"] .stream-figure {
+  font-size: clamp(1.25rem, 48cqh, 3rem);
+  font-weight: 650;
+}
+.stream[data-line="true"]:is([data-id="earn"], [data-id="left"]) .stream-figure {
+  font-size: clamp(1rem, 85cqh, 1.6rem);
+}
+.stream[data-id="earn"]:not([data-align="center"]) {
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: flex-start;
+  align-content: center;
+  gap: 0.7rem;
+}
+.stream[data-id="hand"] {
+  border-top: 1px dashed var(--line);
+  border-radius: 0;
+}
+.stream:hover .stream-name,
+.stream[data-on="true"] .stream-name {
+  color: var(--ink);
+}
+.deck[data-panel-open="true"] .stream[data-on="false"] {
+  opacity: 0.3;
+}
+
+/* Panels that talk about one part, while the camera shows it */
+.panel {
+  position: absolute;
+  z-index: 14;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-height: 72dvh;
+  overflow-y: auto;
+  padding: 0.75rem 1.25rem max(1.1rem, env(safe-area-inset-bottom));
+  border-radius: 1.75rem 1.75rem 0 0;
+  background: var(--lift);
+  box-shadow: 0 -20px 60px rgb(0 0 0 / 0.25);
+  animation: rise 0.45s var(--ease-out-soft) both;
+}
+.editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.55rem;
+}
+.tour {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.9rem;
+  padding-top: 1.1rem;
+}
+.tour-words {
+  animation: arrive 0.45s var(--ease-out-soft) both;
+}
+.tour-bar {
+  flex: 1;
+  height: 4px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--line);
+}
+.tour-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--keep);
+  transition: width 0.5s var(--ease-out-soft);
+}
+@media (orientation: landscape) and (min-width: 700px) {
+  .panel {
+    left: auto;
+    right: 2rem;
+    bottom: auto;
+    top: 50%;
+    width: min(24rem, 42vw);
+    max-height: calc(100dvh - 1.5rem);
+    padding: 1.1rem 1.5rem 1.4rem;
+    border-radius: 1.75rem;
+    box-shadow: 0 24px 80px rgb(0 0 0 / 0.35);
+    animation-name: slide-in;
+    translate: 0 -50%;
+  }
+}
+@keyframes slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(40px);
+  }
+}
+.ghost-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 2.75rem;
+  padding: 0.3rem 1.05rem;
+  border: 1.5px solid var(--mute);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: border-color 0.2s, background-color 0.2s;
+}
+.ghost-pill:hover {
+  border-color: var(--ink);
+}
+.show-me {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  justify-self: start;
+  min-height: 2.5rem;
+  padding: 0.2rem 1rem 0.2rem 0.85rem;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--keep) 22%, var(--ground));
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.show-me:hover {
+  background: color-mix(in oklab, var(--keep) 36%, var(--ground));
+}
+.per {
+  color: var(--soft);
+}
+
+/* How to move around: a fingertip of light acts each gesture out on a tiny screen */
+.coach {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: color-mix(in oklab, var(--ground) 72%, transparent);
+  backdrop-filter: blur(10px);
+  touch-action: none;
+  animation: fade 0.35s both;
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+.coach-card {
+  position: relative;
+  display: grid;
+  gap: 1.25rem;
+  width: min(23rem, 100%);
+  padding: 1.75rem 1.5rem 1.5rem;
+  border-radius: 2rem;
+  background: var(--lift);
+  box-shadow: 0 30px 90px rgb(0 0 0 / 0.4);
+  animation: rise 0.6s var(--ease-out-soft) both;
+}
+.demo {
+  position: relative;
+  justify-self: center;
+  width: 10.5rem;
+  height: 15rem;
+  perspective: 700px;
+}
+.demo-screen {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 1.6rem;
+  border: 2px solid var(--line);
+  background: var(--ground);
+  transform: rotateX(12deg) rotateY(-14deg);
+  box-shadow: 18px 22px 40px rgb(0 0 0 / 0.35);
+}
+.demo svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.demo-track {
+  display: flex;
+  width: 200%;
+  height: 100%;
+  animation: demo-swipe 3.2s cubic-bezier(0.6, 0, 0.2, 1) infinite;
+}
+@keyframes demo-swipe {
+  0%,
+  22% {
+    transform: none;
+  }
+  48%,
+  88% {
+    transform: translateX(-50%);
+  }
+  100% {
+    transform: none;
+  }
+}
+.demo[data-step="pinch"] .demo-art {
+  animation: demo-zoom 3.2s ease-in-out infinite;
+}
+@keyframes demo-zoom {
+  0%,
+  15%,
+  100% {
+    transform: scale(1);
+  }
+  50%,
+  75% {
+    transform: scale(1.9);
+  }
+}
+.demo[data-step="tap"] .demo-pick {
+  animation: demo-pick 3.2s infinite;
+}
+@keyframes demo-pick {
+  0%,
+  35% {
+    stroke-width: 13;
+  }
+  55%,
+  85% {
+    stroke-width: 22;
+  }
+}
+.demo-card {
+  position: absolute;
+  inset: auto 0 0;
+  height: 34%;
+  border-radius: 1.1rem 1.1rem 0 0;
+  background: linear-gradient(var(--ink) 0 0) 1rem 1.1rem / 45% 0.55rem no-repeat, linear-gradient(var(--epf) 0 0) 1rem 2.5rem / 70% 0.3rem no-repeat, var(--lift);
+  animation: demo-card 3.2s var(--ease-out-soft) infinite;
+}
+@keyframes demo-card {
+  0%,
+  32%,
+  100% {
+    transform: translateY(105%);
+  }
+  48%,
+  88% {
+    transform: none;
+  }
+}
+.demo-tabs {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  justify-content: space-around;
+  padding: 0.8rem 0.5rem;
+  background: var(--lift);
+}
+.demo-tabs i {
+  width: 1.1rem;
+  height: 1.1rem;
+  border-radius: 0.4rem;
+  background: var(--mute);
+}
+.demo-tabs i:first-child {
+  background: var(--keep);
+}
+.finger {
+  position: absolute;
+  width: 2.6rem;
+  height: 2.6rem;
+  margin: -1.3rem;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in oklab, var(--ink) 85%, transparent) 0 28%, color-mix(in oklab, var(--ink) 28%, transparent) 30% 100%);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.35);
+}
+.finger-a {
+  left: 72%;
+  top: 66%;
+  animation: tap 3.2s infinite;
+}
+@keyframes tap {
+  0% {
+    transform: translate(30px, 50px);
+    opacity: 0;
+  }
+  18% {
+    transform: none;
+    opacity: 1;
+  }
+  27% {
+    transform: scale(0.72);
+  }
+  36% {
+    transform: none;
+  }
+  55%,
+  100% {
+    transform: translate(20px, 40px);
+    opacity: 0;
+  }
+}
+.demo[data-step="back"] .finger-a {
+  left: 16%;
+  top: 92%;
+}
+.demo[data-step="swipe"] .finger-a {
+  animation-name: swipe;
+}
+@keyframes swipe {
+  0%,
+  8% {
+    transform: none;
+    opacity: 0;
+  }
+  20% {
+    transform: none;
+    opacity: 1;
+  }
+  48% {
+    transform: translateX(-90px);
+    opacity: 1;
+  }
+  58%,
+  100% {
+    transform: translateX(-100px);
+    opacity: 0;
+  }
+}
+.demo[data-step="pinch"] .finger {
+  left: 50%;
+  top: 50%;
+  animation: spread-a 3.2s ease-in-out infinite;
+}
+.demo[data-step="pinch"] .finger-b {
+  animation-name: spread-b;
+}
+@keyframes spread-a {
+  0%,
+  15%,
+  100% {
+    transform: translate(16px, -16px);
+  }
+  50%,
+  75% {
+    transform: translate(62px, -72px);
+  }
+}
+@keyframes spread-b {
+  0%,
+  15%,
+  100% {
+    transform: translate(-16px, 16px);
+  }
+  50%,
+  75% {
+    transform: translate(-62px, 72px);
+  }
+}
+.demo-keys {
+  position: absolute;
+  right: -2.2rem;
+  bottom: -0.4rem;
+  display: flex;
+  gap: 0.4rem;
+}
+.demo-keys kbd {
+  display: grid;
+  place-items: center;
+  width: 2.7rem;
+  height: 2.7rem;
+  border-radius: 0.7rem;
+  background: var(--ink);
+  color: var(--ground);
+  font: inherit;
+  font-size: 1.3rem;
+  box-shadow: 0 4px 0 var(--mute);
+}
+.demo-keys kbd:last-child {
+  animation: key 3.2s infinite;
+}
+@keyframes key {
+  0%,
+  16%,
+  34%,
+  100% {
+    transform: none;
+    box-shadow: 0 4px 0 var(--mute);
+  }
+  24% {
+    transform: translateY(4px);
+    box-shadow: 0 0 0 var(--mute);
+  }
+}
+.demo-wheel {
+  position: absolute;
+  right: -1.6rem;
+  bottom: -0.4rem;
+  width: 2.7rem;
+  height: 4.1rem;
+  border-radius: 1.4rem;
+  background: var(--ink);
+}
+.demo-wheel::after {
+  content: "";
+  position: absolute;
+  left: calc(50% - 0.2rem);
+  top: 1.5rem;
+  width: 0.4rem;
+  height: 0.9rem;
+  border-radius: 1rem;
+  background: var(--ground);
+  animation: roll 3.2s ease-in-out infinite;
+}
+@keyframes roll {
+  0%,
+  15%,
+  100% {
+    transform: none;
+  }
+  50%,
+  75% {
+    transform: translateY(-0.8rem);
+  }
+}
+.bead {
+  position: relative;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 1rem;
+  background: var(--mute);
+  cursor: pointer;
+  transition: width 0.35s var(--ease-out-soft), background-color 0.35s;
+}
+.bead::after {
+  content: "";
+  position: absolute;
+  inset: -1rem -0.25rem;
+}
+.bead[aria-current] {
+  width: 1.7rem;
+  background: var(--keep);
+}
+.nudge {
+  position: absolute;
+  inset: auto 0 11.5rem;
+  z-index: 11;
+  display: grid;
+  justify-items: center;
+  gap: 1.8rem;
+  pointer-events: none;
+  animation: fade 0.5s 1.6s both, nudge-out 0.5s 9s forwards;
+}
+.nudge span:last-child {
+  padding: 0.4rem 1.1rem;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--ground);
+  font-weight: 600;
+}
+.nudge .finger {
+  position: static;
+  margin: 0;
+  animation: swipe-wide 2.4s cubic-bezier(0.6, 0, 0.2, 1) infinite;
+}
+@keyframes nudge-out {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+@keyframes swipe-wide {
+  0% {
+    transform: translateX(110px);
+    opacity: 0;
+  }
+  20% {
+    transform: translateX(110px);
+    opacity: 1;
+  }
+  75% {
+    transform: translateX(-110px);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(-120px);
+    opacity: 0;
+  }
+}
+@media (max-height: 480px) {
+  .coach-card {
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    width: min(36rem, 100%);
+    gap: 2.5rem;
+  }
+  .demo {
+    height: 12rem;
+    width: 8.5rem;
+  }
+  .per {
     display: none;
   }
-  .block-tile:not([data-kind="door"]) .tile-title {
-    white-space: nowrap;
-    font-size: clamp(0.72rem, 12cqw, 1rem) !important;
-  }
 }
-/* Longer words in Sinhala and Tamil: the name and the figure come first */
-@container (max-height: 104px) {
-  :is(:lang(si), :lang(ta)) .tile-sub {
-    display: none;
-  }
-}
-@container (max-width: 84px) {
-  .tile-sub {
+@media (max-height: 600px) {
+  .per {
     display: none;
   }
 }
 
-/* The blueprint takes the whole width, with its headline above it */
+/* The river takes the whole width, with its headline above it */
 @media (orientation: landscape) and (min-width: 700px) {
   .deck[data-home="true"] .stage {
     flex-direction: column;
     gap: 0;
   }
   .deck[data-home="true"] .words {
-    width: auto;
-    align-self: flex-start;
+    width: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    column-gap: 2rem;
+  }
+  .deck[data-home="true"] .words > * {
+    grid-column: 1;
+    margin-top: 0;
+  }
+  .deck[data-home="true"] .words > ul {
+    grid-area: 1 / 2;
+  }
+  .deck[data-home="true"] .words > .controls {
+    grid-area: 1 / 3;
   }
   .deck[data-home="true"] .words .display {
     font-size: calc(clamp(1.4rem, min(3.4vw, 6.5vh), 3rem) * var(--size, 1));
@@ -833,6 +1321,12 @@ body {
   .deck[data-home="true"] .note {
     max-width: none;
     margin-top: 0.3rem;
+  }
+}
+
+@media (max-height: 640px) and (max-width: 699px) {
+  .deck[data-home="true"] .words > ul {
+    display: none;
   }
 }
 
@@ -874,7 +1368,7 @@ body {
 .chip {
   flex-shrink: 0;
   min-height: 2.5rem;
-  padding: 0.2rem 0.95rem;
+  padding: 0.2rem 0.8rem;
   border-radius: 999px;
   white-space: nowrap;
   cursor: pointer;
@@ -941,9 +1435,6 @@ body {
   cursor: pointer;
   text-align: left;
 }
-.guide-link:first-child {
-  color: var(--soft);
-}
 .guide-link:hover {
   color: var(--ink);
 }
@@ -966,6 +1457,11 @@ body {
 .zoom button:disabled {
   opacity: 0.3;
   pointer-events: none;
+}
+@media (max-width: 639px) {
+  .zoom .by {
+    display: none;
+  }
 }
 .dock {
   container-type: inline-size;
@@ -1024,20 +1520,14 @@ body {
   .guide {
     grid-template-columns: auto auto minmax(0, 1fr);
   }
-  .guide-link:first-child span {
-    max-width: 6rem;
-  }
 }
 /* On the narrowest phones fingers do the zooming, and what comes next gets the room */
 @media (max-width: 374px) {
-  .zoom {
+  .zoom .by {
     display: none;
   }
   .guide {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-  .guide-link:first-child span {
-    max-width: none;
+    grid-template-columns: auto auto minmax(0, 1fr);
   }
   .guide-link {
     min-height: 2.25rem;

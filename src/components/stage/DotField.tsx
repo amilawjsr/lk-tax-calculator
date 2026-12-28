@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, type RefObject } from "react";
-import { facing, onBall, strandAt, type DotKind, type DotTarget, type Scene } from "./scenes";
+import { facing, onBall, riverAt, riverLength, strandAt, type DotKind, type DotTarget, type Scene } from "./scenes";
 
 type Rgb = [number, number, number];
 
@@ -33,6 +33,7 @@ const VARS: Record<DotKind, string> = {
   epf: "--epf",
   boss: "--epf",
   other: "--mute",
+  cost: "--vat",
   ghost: "--mute",
   ink: "--ink",
 };
@@ -44,6 +45,8 @@ function readPalette() {
     const hex = css.getPropertyValue(VARS[kind]).trim().replace("#", "").replace(/^(.)(.)(.)$/, "$1$1$2$2$3$3");
     out[kind] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb;
   }
+  // Living costs are a paler shade of the tax that hides in them
+  out.cost = out.vat.map((v, i) => Math.round(v * 0.5 + out.ink[i] * 0.5)) as Rgb;
   return out;
 }
 
@@ -103,9 +106,12 @@ export function DotField({
     let dots: Dot[] = [];
     let target: Scene | null = null;
     let lastId = "";
-    let shapes: Array<{ path: Path2D; kind: DotKind; alpha: number; stroke?: boolean; along?: [number, number, number, number] }> = [];
+    let shapes: Array<{ path: Path2D; kind: DotKind; alpha: number; stroke?: boolean; thick?: number; t?: string; along?: [number, number, number, number] }> = [];
     let focused: string | null = null;
     let dimTo = 1;
+    /** The last topic picked out, and how far the other lines have faded for it */
+    let picked: string | null = null;
+    let faded = 0;
     let shapeFade = 0;
     let frame = 0;
     let last = 0;
@@ -163,6 +169,15 @@ export function DotField({
         goal.x = g.cx + x;
         goal.y = g.cy + y;
         goal.z = z * 1.6 + x * lx + y * ly;
+      } else if (g.at === "river") {
+        const all = riverLength(g.river);
+        const u = (g.u + (t * 52 * (0.75 + Math.abs(g.side))) / all) % 1;
+        goal.jump = u < d.u - 0.5;
+        d.u = u;
+        const q = riverAt(g.river, u, g.side * g.river.width);
+        goal.x = q.x;
+        goal.y = q.y;
+        goal.fade = Math.min(1, u * 16, (1 - u) * 9);
       } else if (g.at === "globe") {
         const q = onBall(g.ball, g.lon, g.lat, g.ball.small ? small : facing);
         goal.x = q.x;
@@ -215,9 +230,11 @@ export function DotField({
 
       const ease = still ? 1 : 1 - Math.exp(-dt * 6);
       shapeFade += (1 - shapeFade) * (still ? 1 : 1 - Math.exp(-dt * 2.6));
+      if (focused) picked = focused;
+      faded += ((focused ? 1 : 0) - faded) * ease;
       for (const s of shapes) {
         const [r, g, b] = palette[s.kind];
-        const strength = s.alpha * shapeFade * shapeFade;
+        const strength = s.alpha * shapeFade * shapeFade * (s.t && s.t !== picked ? 1 - faded * (1 - dimTo) : 1);
         let color: string | CanvasGradient = `rgba(${r},${g},${b},${strength})`;
         if (s.along) {
           color = ctx.createLinearGradient(...s.along);
@@ -226,7 +243,7 @@ export function DotField({
         }
         if (s.stroke) {
           ctx.strokeStyle = color;
-          ctx.lineWidth = 2;
+          ctx.lineWidth = s.thick ?? 2;
           ctx.lineJoin = "round";
           ctx.stroke(s.path);
         } else {
