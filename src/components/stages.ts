@@ -176,7 +176,7 @@ export interface StageView {
   title: string;
   note?: string;
   legend?: Array<{ kind: DotKind; text: string }>;
-  controls?: Array<"mode" | "inflation" | "longPrices" | "group" | "taxGroup" | "measure" | "sort" | "rival" | "priority" | "level" | "place" | "offer" | "raise" | "living" | "extras" | "share" | "bill" | "item" | "itemPrice" | "itemSize" | "side" | "taxRival" | "costs">;
+  controls?: Array<"mode" | "inflation" | "longPrices" | "group" | "taxGroup" | "measure" | "sort" | "rival" | "priority" | "level" | "place" | "offer" | "raise" | "living" | "extras" | "share" | "bill" | "item" | "itemPrice" | "itemSize" | "side" | "taxRival" | "costs" | "report">;
   scene: (rect: Rect) => Scene;
   /** Dots stand for rupees, so their worth can be told */
   rupees?: boolean;
@@ -370,7 +370,7 @@ export function buildStage(
         title: left < -0.5 ? d.home.short(n(-left)) : d.home.title(n(left), n(b.grossMonthly)),
         note: t.costs ? d.home.note : d.home.example,
         legend: costsOf(t, b.netMonthly).some((c) => vatOf(c) > 0.5) ? [{ kind: "vat", text: d.home.hidden }] : undefined,
-        controls: ["costs"],
+        controls: ["costs", "report"],
         tiles: (r) => river(r).tiles,
         scene: (r) => river(r).scene,
       };

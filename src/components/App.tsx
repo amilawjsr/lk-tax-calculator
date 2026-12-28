@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, ArrowRightLeft, Map as MapIcon, Minus, Play, Plus, Pointer, Search, SlidersHorizontal, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowRightLeft, FileText, Map as MapIcon, Minus, Play, Plus, Pointer, Search, SlidersHorizontal, X } from "lucide-react";
 import { DEFAULT_PROFILE, grossForNet, grossOf, salaryOf, withGross, type Profile } from "@/lib/profile";
 import { decodeProfile, encodeProfile } from "@/lib/share";
 import type { PlaceId } from "@/lib/world";
@@ -16,6 +16,7 @@ import { Find } from "./Find";
 import { useLang, useRect, useToday } from "./hooks";
 import { Label, Tip } from "./Labels";
 import { Logo } from "./Logo";
+import { ReportScreen } from "./ReportScreen";
 import { CostsScreen, StreamEditor, StreamLabel, tellOf } from "./Money";
 import { Flag, PlaceList, Screen } from "./Place";
 import { DotField, LENS_TIME, START_SIZE, type Move, type Stagehand } from "./stage/DotField";
@@ -61,7 +62,7 @@ export function App() {
   /** The furthest step, so Forward knows whether there is one */
   const [top, setTop] = useState(0);
   const [sheet, setSheet] = useState<DetailsTab | null>(null);
-  const [screen, setScreen] = useState<"find" | "compare" | "costs" | null>(null);
+  const [screen, setScreen] = useState<"find" | "compare" | "costs" | "report" | null>(null);
   const [tip, setTip] = useState<{ topic: string; x: number; y: number } | null>(null);
   /** Which step of the guided look is showing */
   const [tour, setTour] = useState<number | null>(null);
@@ -548,7 +549,7 @@ export function App() {
               </ul>
             )}
             {stage.controls && (
-              <Controls d={d} id={id} list={stage.controls} tuning={tuning} profile={profile} net={salary.netMonthly} onTune={tune} onProfile={setProfile} onExtras={() => setSheet("extras")} onCosts={() => setScreen("costs")} link={link} />
+              <Controls d={d} id={id} list={stage.controls} tuning={tuning} profile={profile} net={salary.netMonthly} onTune={tune} onProfile={setProfile} onExtras={() => setSheet("extras")} onCosts={() => setScreen("costs")} onReport={() => setScreen("report")} link={link} />
             )}
           </section>
           {detail && topic && (
@@ -708,6 +709,7 @@ export function App() {
             <Tab icon={id === "versus" || tuning.place !== "LK" ? <Flag id={rival(tuning)} className="!h-[1.1rem] !w-[1.65rem]" /> : <ArrowRightLeft strokeWidth={1.6} />} text={d.nav.compare} onPick={() => setScreen("compare")} />
             <Tab icon={<Search strokeWidth={1.6} />} text={d.nav.find} onPick={() => setScreen("find")} />
             <Tab icon={<SlidersHorizontal strokeWidth={1.6} />} text={d.nav.numbers} onPick={() => setSheet("parts")} />
+            <Tab icon={<FileText strokeWidth={1.6} />} text={d.report.tab} onPick={() => setScreen("report")} />
           </nav>
         </footer>
       </main>
@@ -721,6 +723,7 @@ export function App() {
         />
       )}
       {screen === "costs" && <CostsScreen d={d} costs={costs} own={!!choices.costs} net={salary.netMonthly} onCosts={setCosts} onClose={() => setScreen(null)} />}
+      {screen === "report" && today && <ReportScreen input={{ d, lang, profile, salary, tuning, today }} onCosts={() => setScreen("costs")} onClose={() => setScreen((s) => (s === "report" ? null : s))} />}
       {screen === "compare" && (
         <Screen d={d} title={d.nav.compareWith} onClose={() => setScreen(null)}>
           <PlaceList d={d} value={rival(tuning)} onPick={compare} />
