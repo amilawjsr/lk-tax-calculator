@@ -59,11 +59,14 @@ export const row = "flex min-h-12 w-full cursor-pointer items-center gap-3 round
 /** Letters without their accents, so "Turkiye" finds Türkiye */
 export const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
+/** Other names people type */
+const ALSO: Partial<Record<PlaceId, string>> = { AE: "uae united arab emirates", GB: "uk united kingdom england", US: "usa united states america", KR: "south korea", NL: "holland" };
+
 /** Countries whose name fits what was typed */
 export const placesLike = (text: string, d: Dict, list: PlaceId[] = known) => {
   const wanted = plain(text.trim());
   return list
-    .filter((id) => !wanted || [d.place[id], places[id].en, id].some((n) => plain(n).includes(wanted)))
+    .filter((id) => !wanted || [d.place[id], places[id].en, id, ALSO[id] ?? ""].some((n) => plain(n).includes(wanted)))
     .sort((a, b) => d.place[a].localeCompare(d.place[b]));
 };
 

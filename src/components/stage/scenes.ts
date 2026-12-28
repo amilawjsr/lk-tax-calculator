@@ -1122,38 +1122,60 @@ export function ladderScene(rect: Rect, rungs: Rung[], top: number): Scene {
   return scene(dots, { labels, hot, shapes });
 }
 
-export interface Mark {
-  id: string;
-  good: boolean;
-  title: string;
-  says: string;
+export interface Block {
+  id: PlaceId;
+  name: string;
+  /** Parts of 100, or nothing where the figure is not known */
+  parts: Array<[DotKind, number]>;
+  cap: string;
 }
 
-/** A report card: a cluster of dots for each point, strong ones first. */
-export function marksScene(rect: Rect, marks: Mark[]): Scene {
-  const cols = rect.w > 620 ? 2 : 1;
-  const rows = Math.ceil(marks.length / cols);
-  const slot = Math.min(rect.h / rows, cols > 1 ? 150 : 104);
-  const wide = rect.w / cols;
-  const y0 = rect.y + (rect.h - slot * rows) / 2;
-  const R = Math.min(slot * 0.36, 34);
+/** Two questions, each asked of two countries: a hundred dots for each answer, coloured in as far as the figure goes. */
+export function blocksScene(rect: Rect, asks: Array<{ t: string; title: string; blocks: Block[] }>): Scene {
+  const small = rect.h < 260;
+  const top = small ? 20 : 30;
+  const head = small ? 20 : 27;
+  const gap = small ? 6 : 14;
+  const between = 24;
+  const slot = Math.min(rect.h / asks.length, 330);
+  const y0 = rect.y + (rect.h - slot * asks.length) / 2;
+  // Side by side or one below the other, and as many dots in a row as makes them biggest
+  const best = [1, 2]
+    .flatMap((cols) =>
+      [2, 3, 4, 5, 6, 7, 8, 9, 10].map((deep) => {
+        const across = Math.ceil(100 / deep);
+        const lines = 2 / cols;
+        const wide = (rect.w - between * (cols - 1)) / cols;
+        const tall = (slot - top - gap - (lines - 1) * 8) / lines - head;
+        return { cols, across, deep, wide, pitch: Math.min(wide / across, tall / deep) };
+      })
+    )
+    .reduce((a, k) => (k.pitch > a.pitch ? k : a));
+  const { cols, across, deep, wide, pitch } = best;
   const dots: DotTarget[] = [];
   const labels: SceneLabel[] = [];
   const hot: Hot[] = [];
-  marks.forEach((k, i) => {
-    // Two columns put the strong points on the left and the weak ones on the right
-    const x = rect.x + Math.floor(i / rows) * wide;
-    const y = y0 + (i % rows) * slot;
-    const cy = y + slot / 2;
-    const n = 48;
-    for (let j = 0; j < n; j++) {
-      const rad = R * Math.sqrt((j + 0.5) / n);
-      dots.push({ at: "spot", x: x + R + Math.cos(j * GOLDEN) * rad, y: cy + Math.sin(j * GOLDEN) * rad, r: R * 0.115, kind: k.good ? "keep" : "tax", t: `mark:${k.id}` });
-    }
-    const roomy = slot >= 50;
-    labels.push({ id: k.id, x: x + R * 2 + 16, y: roomy ? cy - 23 : cy - 11, align: "left", text: k.title, strong: true, t: `mark:${k.id}` });
-    if (roomy) labels.push({ id: `s${k.id}`, x: x + R * 2 + 16, y: cy + 1, align: "left", text: k.says });
-    hot.push({ t: `mark:${k.id}`, x, y, w: wide, h: slot });
+  asks.forEach((ask, a) => {
+    const y = y0 + a * slot;
+    labels.push({ id: `a${a}`, x: rect.x, y, align: "left", text: ask.title });
+    hot.push({ t: ask.t, x: rect.x, y, w: rect.w, h: slot });
+    ask.blocks.forEach((b, i) => {
+      const x = rect.x + (i % cols) * (wide + between);
+      const by = y + top + Math.floor(i / cols) * (head + pitch * deep + 8);
+      const room = Math.max(pitch * across, Math.min(wide, 220));
+      let name = b.name;
+      const free = room - textWidth(b.cap) - 38;
+      while (name.length > 3 && textWidth(name) > free) name = `${name.replace(/…$/, "").slice(0, -1).trimEnd()}…`;
+      labels.push({ id: `n${a}${b.id}`, x, y: by, align: "left", text: name, flag: b.id, t: ask.t });
+      labels.push({ id: `c${a}${b.id}`, x: x + room, y: by, align: "right", text: b.cap, strong: true });
+      const rest = Math.max(0, 100 - b.parts.reduce((s, [, v]) => s + v, 0));
+      const kinds: Array<[DotKind, number]> = [...b.parts, ["ghost", rest]];
+      let n = 0;
+      apportion(kinds.map(([, v]) => v), 100).forEach((count, k) => {
+        for (let j = 0; j < count; j++, n++)
+          dots.push({ at: "spot", x: x + (Math.floor(n / deep) + 0.5) * pitch, y: by + head + ((n % deep) + 0.5) * pitch, r: pitch * 0.4, kind: kinds[k][0], t: ask.t });
+      });
+    });
   });
   return scene(dots, { labels, hot });
 }

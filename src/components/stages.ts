@@ -58,7 +58,7 @@ import {
   duelScene,
   globeScene,
   ladderScene,
-  marksScene,
+  blocksScene,
   monthScene,
   packFaces,
   paydayScene,
@@ -72,7 +72,7 @@ import {
   type DotKind,
   type Duel,
   type Face,
-  type Mark,
+  type Block,
   type Flow,
   type Month,
   type Rect,
@@ -293,16 +293,30 @@ function segs(...list: Array<[DotKind, number, string]>): Seg[] {
   return list.filter(([, v]) => v > 0.5).map(([kind, value, text]) => ({ kind, value, text }));
 }
 
-/** Is each part of the system good for people? Every point rests on a figure, shown in its card. */
-export const MARKS: Array<{ id: MarkId; good: boolean }> = [
-  { id: "low", good: true },
-  { id: "easy", good: true },
-  { id: "strong", good: true },
-  { id: "hidden", good: false },
-  { id: "steep", good: false },
-  { id: "back", good: false },
-];
-export type MarkId = keyof Dict["verdict"]["marks"];
+/** Countries where the slice we call social insurance is mostly the worker's own savings account */
+const OWN_FUND: PlaceId[] = ["LK", "IN", "HK", "MY", "ID"];
+
+/** What a country takes from your pay, and what its government spends on people. Both out of 100. */
+export function dealOf(id: PlaceId, b: SalaryBreakdown, t: Tuning) {
+  const o = wholeTax(id, b, t);
+  const social = OWN_FUND.includes(id) ? 0 : o.social;
+  const [health, school] = [measure(id, "health", b), measure(id, "school", b)];
+  return { tax: o.tax, vat: o.vat, social, paid: o.taken + social, health, school, back: health === null || school === null ? null : health + school };
+}
+
+/** Every country with a figure, best first: the least taken, or the most given back. */
+export function dealOrder(by: "paid" | "back", b: SalaryBreakdown, t: Tuning): Array<{ id: PlaceId; v: number }> {
+  return known
+    .filter((id) => id === "LK" || taxed(id))
+    .flatMap((id) => {
+      const v = dealOf(id, b, t)[by];
+      return v === null ? [] : [{ id, v }];
+    })
+    .sort((x, y) => (by === "paid" ? x.v - y.v : y.v - x.v));
+}
+
+/** Is Sri Lanka's figure lower, higher, or too close to tell apart? */
+const beside = (mine: number, theirs: number, near: number) => (Math.abs(mine - theirs) <= near ? "same" : mine < theirs ? "less" : "more");
 
 /** Where each 100 rupees of pay ends up, counting the VAT met while spending. */
 export function wholeTax(id: PlaceId, b: SalaryBreakdown, t: Tuning) {
@@ -483,12 +497,28 @@ export function buildStage(
 
     case "verdict": {
       const v = d.verdict;
-      const marks: Mark[] = MARKS.map((m) => ({ ...m, title: v.marks[m.id].title, says: v.marks[m.id].says }));
+      const other = offerPlace(t);
+      const [mine, theirs] = [dealOf("LK", b, t), dealOf(other, b, t)];
+      const paid = beside(mine.paid, theirs.paid, 0.5);
+      const back = theirs.back === null ? "none" : beside(mine.back!, theirs.back, 0.3);
+      const spot = (by: "paid" | "back") => {
+        const list = dealOrder(by, b, t);
+        return d.crowd.spot(list.findIndex((o) => o.id === "LK") + 1, list.length);
+      };
+      const each = (fill: (o: typeof mine) => Pick<Block, "parts" | "cap">): Block[] => [
+        { id: "LK", name: d.place.LK, ...fill(mine) },
+        { id: other, name: d.place[other], ...fill(theirs) },
+      ];
       return {
-        title: v.title,
-        note: v.note,
-        legend: legend(["keep", v.good], ["tax", v.bad]),
-        scene: (r) => marksScene(r, marks),
+        title: v.title[paid][back](d.place[other]),
+        note: v.note(spot("paid"), spot("back")),
+        legend: legend(["tax", d.total.pay], ["vat", d.total.shop], ["epf", d.world.social, theirs.social]),
+        controls: ["taxRival"],
+        scene: (r) =>
+          blocksScene(r, [
+            { t: "swap:paid", title: v.paid, blocks: each((o) => ({ parts: [["tax", o.tax], ["vat", o.vat], ["epf", o.social]], cap: o.paid.toFixed(1) })) },
+            { t: "swap:back", title: v.back, blocks: each((o) => ({ parts: [["keep", o.back ?? 0]], cap: o.back?.toFixed(1) ?? "?" })) },
+          ]),
       };
     }
 
