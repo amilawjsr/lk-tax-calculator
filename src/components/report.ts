@@ -7,6 +7,7 @@ import { writePdf, type PdfPage } from "@/lib/pdf";
 import { computeYear, type Profile } from "@/lib/profile";
 import type { SalaryBreakdown } from "@/lib/tax-engine";
 import type { PlaceId } from "@/lib/world";
+import { SITE_URL } from "@/lib/site";
 import { detailOf, type DetailRow } from "./details";
 import { riverAt, type DotKind, type Rect, type Scene, type Tile } from "./stage/scenes";
 import { buildStage, costsOf, roundTo3, stageIds, wholeTax, type StageId, type Tuning } from "./stages";
@@ -16,7 +17,6 @@ const [W, H, SHARP] = [794, 1123, 2.5];
 const SIDE = 48;
 const WIDE = W - SIDE * 2;
 const BOTTOM = H - 62;
-const SITE = "https://amilawjsr.github.io/lk-tax-calculator/";
 
 /** The Paper colours, whatever the screen wears, so it prints well */
 const INK: Record<DotKind | "ground" | "lift" | "soft" | "line", string> = {
@@ -351,7 +351,7 @@ export async function makeReport({ d, lang, profile, salary, tuning, today }: Re
     box(SIDE, 74, WIDE, 1, 0, INK.line);
     draw(94);
     box(SIDE, BOTTOM + 8, WIDE, 1, 0, INK.line);
-    write(SITE.replace("https://", "").replace(/\/$/, ""), SIDE, BOTTOM + 30, { size: 12, color: INK.soft });
+    write(SITE_URL.replace(/^https?:\/\//, ""), SIDE, BOTTOM + 30, { size: 12, color: INK.soft });
     write(`${i + 1} / ${draws.length}`, W - SIDE, BOTTOM + 30, { size: 12, color: INK.soft, align: "right" });
     const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/jpeg", 0.9));
     if (!blob) throw new Error("The page could not be drawn");
@@ -361,7 +361,7 @@ export async function makeReport({ d, lang, profile, salary, tuning, today }: Re
   // Safari holds on to canvas memory until it is made small
   canvas.width = canvas.height = 1;
   const stamp = [today.getFullYear(), today.getMonth() + 1, today.getDate()].map((v) => String(v).padStart(2, "0")).join("-");
-  const file = new File([writePdf(files, { title: `LK Tax: ${r.title}`, lang, link: SITE })], `lk-tax-report-${stamp}.pdf`, { type: "application/pdf" });
+  const file = new File([writePdf(files, { title: `LK Tax: ${r.title}`, lang, link: `${SITE_URL}/` })], `lk-tax-report-${stamp}.pdf`, { type: "application/pdf" });
   return { file, pages };
 }
 

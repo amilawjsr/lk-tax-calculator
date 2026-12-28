@@ -1,0 +1,208 @@
+/**
+ * Walks through every view of the built site in a real browser and fails on anything a visitor would call broken:
+ * a script error, something blocked, words cut off or on top of the picture, a page that scrolls sideways,
+ * an accessibility fault. Run `npm run build` first, then `npm run smoke`.
+ */
+import { createRequire } from "node:module";
+import { serve } from "./serve.mjs";
+
+const require = createRequire(import.meta.url);
+const { chromium } = require("playwright");
+const AXE = require.resolve("axe-core/axe.min.js");
+const ONLY = process.env.ONLY;
+
+const PHONE = [390, 844], SMALL = [320, 568], SIDE = [740, 360], TABLET = [820, 1180], DESK = [1440, 900];
+const pay = (basic, more = "") => `mode=employee&year=2025&basic=${basic}${more}`;
+const walks = [
+  ...["en", "si", "ta"].flatMap((lang) => [SMALL, PHONE, DESK].map((size) => ({ lang, size, hash: pay(400000) }))),
+  { lang: "ta", size: SIDE, hash: pay(400000) },
+  { lang: "si", size: TABLET, hash: pay(400000) },
+  { lang: "en", size: SMALL, hash: pay(1) },
+  { lang: "en", size: PHONE, hash: pay(40000) },
+  { lang: "si", size: SMALL, hash: pay(999999999) },
+  { lang: "ta", size: DESK, hash: pay(2500000) },
+  { lang: "en", size: PHONE, hash: pay(900000).replace("employee", "foreign") },
+];
+
+const faults = new Set();
+const { url, close } = await serve();
+const browser = await chromium.launch();
+
+async function open({ lang = "en", size = PHONE, hash = "", store = {}, counter = 12345, coached = true }, name) {
+  const context = await browser.newContext({ viewport: { width: size[0], height: size[1] }, reducedMotion: "reduce", hasTouch: size[0] < 900 });
+  const fault = (text) => faults.add(`${name}: ${text}`);
+  // Nothing outside is called from a test, and anything else that is asked for is a fault
+  await context.route((u) => u.origin !== url, (route) => {
+    if (!route.request().url().startsWith("https://abacus.jasoncameron.dev/get/")) fault(`asked for ${route.request().url()}`);
+    return counter === null ? route.abort() : route.fulfill({ json: { value: counter }, headers: { "access-control-allow-origin": "*" } });
+  });
+  await context.addInitScript((kept) => {
+    if (sessionStorage.getItem("set")) return;
+    sessionStorage.setItem("set", "1");
+    for (const [k, v] of Object.entries(kept)) localStorage.setItem(k, v);
+  }, { lang, ...(coached && { coached: "1", swiped: "1" }), ...store });
+  const page = await context.newPage();
+  page.setDefaultTimeout(15000);
+  page.on("pageerror", (e) => fault(`error: ${e.message}`));
+  page.on("console", (m) => m.type() === "error" && !(counter === null && m.text().includes("ERR_FAILED")) && fault(`console: ${m.text().slice(0, 300)}`));
+  await page.goto(`${url}/${hash && `#${hash}`}`);
+  await page.waitForSelector(".dock");
+  return { page, context, fault };
+}
+
+/** What a person would see as broken in the view that is open now */
+const look = () => {
+  const out = [];
+  const [W, H] = [innerWidth, innerHeight];
+  const box = (s) => document.querySelector(s)?.getBoundingClientRect();
+  const text = document.querySelector("main").innerText;
+  if (/undefined|NaN|Infinity|\[object/.test(text)) out.push(`odd words: ${text.match(/.{0,30}(undefined|NaN|Infinity|\[object).{0,20}/)[0]}`);
+  if (document.documentElement.scrollWidth > W + 1) out.push("scrolls sideways");
+  const [words, slot, foot] = [box(".words"), box(".slot"), box(".foot")];
+  if (words.right > W + 1 || words.left < -1) out.push("headline cut off");
+  if (foot.bottom > H + 1) out.push(`bottom bar ${Math.round(foot.bottom - H)}px below the screen`);
+  if (words.bottom > foot.top + 1) out.push(`words run ${Math.round(words.bottom - foot.top)}px into the bottom bar`);
+  if (slot.height < 70 || slot.width < 200) out.push(`picture is only ${Math.round(slot.width)}x${Math.round(slot.height)}`);
+  if (slot.top < words.bottom - 2 && slot.left < words.right - 2) out.push("picture under the words");
+  for (const el of document.querySelectorAll(".picture *")) {
+    if (el.children.length || !el.textContent.trim() || getComputedStyle(el).visibility === "hidden" || getComputedStyle(el).opacity === "0") continue;
+    // A list that scrolls hides its own end
+    if (el.closest(".steps, .sr-only")) continue;
+    // The words themselves, not the box around them
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const b = range.getBoundingClientRect();
+    if (b.width && (b.left < -2 || b.right > W + 2)) out.push(`label "${el.textContent}" is cut off, ${Math.round(b.left)} to ${Math.round(b.right)}`);
+    if (b.width && b.bottom > foot.top + 6) out.push(`label "${el.textContent}" is under the bottom bar`);
+  }
+  return out;
+};
+
+async function axe(page, fault) {
+  if (!(await page.evaluate(() => "axe" in window))) await page.evaluate(require("node:fs").readFileSync(AXE, "utf8"));
+  const found = await page.evaluate(() => window.axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] }).then((r) => r.violations.map((v) => `${v.id}: ${v.nodes.length}, such as ${v.nodes[0].html.slice(0, 160)}`)));
+  found.forEach((f) => fault(`accessibility, ${f}`));
+}
+const settle = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 30)))));
+
+const jobs = walks.map((w) => [`${w.lang} ${w.size.join("x")} ${w.hash}`, async (name) => {
+  const { page, context, fault } = await open(w, name);
+  let views = 0;
+  await page.waitForTimeout(150);
+  do {
+    await settle(page);
+    const title = await page.locator("h1").innerText();
+    let seen = await page.evaluate(look);
+    // Something still moving is not a fault, so look again once it has had time to settle
+    if (seen.length) seen = await page.waitForTimeout(700).then(() => page.evaluate(look));
+    for (const f of seen) fault(`"${title}" ${f}`);
+    if (w.size === PHONE && w.lang === "en" && w.hash === pay(400000)) await axe(page, (f) => fault(`"${title}" ${f}`));
+    await page.keyboard.press("ArrowRight");
+    views++;
+    await settle(page);
+  } while (views < 60 && !(await page.locator('.deck[data-home="true"]').count()));
+  if (views < 20 || views === 60) fault(`walked through ${views} views`);
+  await context.close();
+  return views;
+}]);
+
+const TABS = ["compare", "find", "numbers", "report"];
+for (const lang of ["en", "si", "ta"])
+  for (const size of [SMALL, DESK])
+    jobs.push([`screens ${lang} ${size.join("x")}`, async (name) => {
+      const { page, context, fault } = await open({ lang, size }, name);
+      const check = async (what) => {
+        await page.waitForSelector("dialog[open]");
+        await settle(page);
+        const wide = await page.evaluate(() => { const d = document.querySelector("dialog[open]"); return d.scrollWidth - d.clientWidth; });
+        if (wide > 1) fault(`${what} scrolls ${wide}px sideways`);
+        if (size === DESK || lang === "en") await axe(page, (f) => fault(`${what}: ${f}`));
+        await page.keyboard.press("Escape");
+        await page.waitForSelector("dialog[open]", { state: "detached" });
+      };
+      for (const [i, what] of TABS.entries()) {
+        await page.locator(".tab").nth(i + 1).click();
+        if (what === "report") await page.waitForSelector("a[download]", { timeout: 30000 });
+        await check(what);
+      }
+      // The last line leads to the About screen. On short screens it is under Find
+      if (size === DESK) {
+        if (!(await page.locator(".imprint").innerText()).includes("12,345")) fault("the number of visitors is missing");
+        await page.locator(".imprint").click();
+      } else {
+        await page.locator(".tab").nth(2).click();
+        await page.locator("dialog button.underline").last().click();
+      }
+      await page.waitForSelector(".crowd");
+      await check("about");
+      await context.close();
+    }]);
+
+jobs.push(["broken storage", async (name) => {
+  const { page, context, fault } = await open({ store: { pay: "%%%&basic=abc&year=9999", costs: '[{"id":1},null,{"id":"x","kind":"home","value":1e99,"vat":7}]', colours: "none", lang: "xx", visitor: "-3" } }, name);
+  await settle(page);
+  for (const f of await page.evaluate(look)) fault(f);
+  await context.close();
+}]);
+jobs.push(["counter down", async (name) => {
+  const { page, context, fault } = await open({ counter: null, size: DESK }, name);
+  await page.locator(".imprint").click();
+  await page.waitForSelector(".about");
+  if (await page.locator(".crowd").count()) fault("shows visitors it does not know");
+  await context.close();
+}]);
+jobs.push(["erase", async (name) => {
+  const { page, context, fault } = await open({ store: { pay: pay(777000), costs: "[]" }, size: DESK }, name);
+  await page.locator(".imprint").click();
+  const erase = page.locator(".about button");
+  await erase.click();
+  await Promise.all([page.waitForNavigation(), erase.click()]);
+  await page.waitForSelector(".coach");
+  const pays = await page.evaluate(() => localStorage.getItem("pay"));
+  if (pays?.includes("777000")) fault("pay was still there");
+  await context.close();
+}]);
+jobs.push(["a view that breaks", async (name) => {
+  const { page, context, fault } = await open({ store: { pay: pay(777000) } }, name);
+  page.removeAllListeners("console");
+  page.removeAllListeners("pageerror");
+  await settle(page);
+  await page.evaluate(() => {
+    window.whole = Intl.NumberFormat;
+    Intl.NumberFormat = function () { throw new Error("made to fail"); };
+  });
+  await page.keyboard.press("ArrowRight");
+  await page.waitForSelector("h1:text('Something went wrong')").catch(() => fault("no message"));
+  await page.evaluate(() => void (Intl.NumberFormat = window.whole));
+  await page.locator("button.pill").first().click();
+  await page.waitForSelector(".dock").catch(() => fault("did not recover"));
+  await page.waitForFunction(() => document.querySelector("#dock-earn")?.value === "777,000", null, { timeout: 5000 }).catch(() => fault("lost the pay"));
+  await context.close();
+}]);
+jobs.push(["no such page", async (name) => {
+  const { page, context, fault } = await open({}, name);
+  page.removeAllListeners("console");
+  await page.goto(`${url}/nothing/here`);
+  await page.locator("a.pill").click();
+  await page.waitForSelector(".dock").catch(() => fault("no way back to the map"));
+  await context.close();
+}]);
+
+const list = jobs.filter(([name]) => !ONLY || name.includes(ONLY));
+const started = Date.now();
+let views = 0;
+await Promise.all(Array.from({ length: Number(process.env.AT_ONCE) || 6 }, async () => {
+  for (let job; (job = list.shift()); ) {
+    const [name, run] = job;
+    const walked = (await run(name).catch((e) => void faults.add(`${name}: ${e.message.split("\n").slice(0, 3).join(" ")}`))) ?? 0;
+    views += walked;
+  }
+}));
+await browser.close();
+close();
+console.log(`${views} views walked in ${Math.round((Date.now() - started) / 1000)}s`);
+if (faults.size) {
+  console.error([...faults].join("\n"));
+  console.error(`${faults.size} faults`);
+  process.exit(1);
+}

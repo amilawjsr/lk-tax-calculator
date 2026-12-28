@@ -14,7 +14,7 @@ export function Tools({ d, lang, onLang }: { d: Dict; lang: Lang; onLang: (l: La
     <div data-hold className="relative -mr-2 flex items-center">
       <div role="group" aria-label={d.ui.language} className="langs">
         {LANGUAGES.map((l) => (
-          <button key={l.id} type="button" lang={l.id} aria-label={l.name} aria-pressed={l.id === lang} onClick={() => onLang(l.id)}>
+          <button key={l.id} type="button" lang={l.id} aria-label={`${l.short}, ${l.name}`} aria-pressed={l.id === lang} onClick={() => onLang(l.id)}>
             <span>
               <span className="sm:hidden">{l.short}</span>
               <span className="hidden sm:inline">{l.name}</span>

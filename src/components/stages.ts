@@ -52,6 +52,7 @@ import {
   type PlaceId,
   type Priority,
 } from "@/lib/world";
+import { creep, fundWorth, LAW_NOW, nextHundred, oneOrTwo, underLaws, WORKDAYS, workFor } from "@/lib/truths";
 import {
   barScene,
   riverScene,
@@ -91,6 +92,7 @@ export const ROOMS = {
   tax: ["bands", "days", "budget"],
   savings: ["pot", "decade"],
   spending: ["living", "shop", "import", "total"],
+  hidden: ["next", "laws", "creep", "fund", "couple", "work"],
   world: ["versus", "globe", "crowd", "groups", "members", "prices"],
   moving: ["taxes", "worth", "best", "offer"],
   fair: ["verdict", "state"],
@@ -203,7 +205,7 @@ export function rough(v: number, d: Dict): string {
   return n(Math.round(v / step) * step);
 }
 
-export const times = (v: number) => (v >= 9.95 ? v.toFixed(0) : String(Number(v.toFixed(1))));
+export const times = (v: number) => (v >= 9.95 ? n(v) : String(Number(v.toFixed(1))));
 /** Names the place whose local taxes were used, where they differ inside a country. */
 export const placeTitle = (id: PlaceId, d: Dict) => (id === "US" ? `${d.place.US}, ${d.states.names[usState()]}` : id in d.where ? `${d.place[id]}, ${d.where[id as keyof Dict["where"]]}` : d.place[id]);
 
@@ -283,9 +285,12 @@ export function questions(other: PlaceId, b: SalaryBreakdown, d: Dict): Question
 /** What 100 rupees of shopping becomes after a price rise. */
 const n100 = (rate: number) => (100 + rate).toFixed(1).replace(".0", "");
 
+/** Views about a company, its savings fund, or tax law for pay from a job */
+const JOB_ONLY: StageId[] = ["next", "laws", "fund"];
+
 export function stageIds(p: Profile, salary: SalaryBreakdown): StageId[] {
   return ["home" as StageId, ...ROOM_IDS.flatMap((r) => ROOMS[r] as StageId[])].filter(
-    (id) => id !== "pot" || (p.mode === "employee" && salary.totalRetirementSavingsMonthly > 0)
+    (id) => (id !== "pot" || (p.mode === "employee" && salary.totalRetirementSavingsMonthly > 0)) && (p.mode === "employee" || !JOB_ONLY.includes(id))
   );
 }
 
@@ -368,6 +373,12 @@ export function month(b: SalaryBreakdown, t: Tuning, d: Dict, most = 99): Month 
 
 /** Like `segs`, for shares of 100, where a small part still counts. */
 const segs2 = (...list: Array<[DotKind, number, string]>): Seg[] => list.filter(([, v]) => v > 0.05).map(([kind, value, text]) => ({ kind, value, text }));
+
+/** A share with one decimal only where it is small */
+export const tenth = (v: number) => (v > 0.05 && v < 9.95 ? v.toFixed(1).replace(".0", "") : v.toFixed(0));
+/** Days of work, or years of it once there are many */
+export const workTime = (days: number, d: Dict) => (days >= WORKDAYS ? d.truths.work.years((days / WORKDAYS).toFixed(1).replace(".0", "")) : d.truths.work.days(days < 9.95 ? days.toFixed(1).replace(".0", "") : n(days)));
+const segs3 = (...list: Array<[DotKind, number]>): Seg[] => list.filter(([, v]) => v > 0).map(([kind, value]) => ({ kind, value, text: "" }));
 
 export function buildStage(
   id: StageId,
@@ -454,6 +465,110 @@ export function buildStage(
             { id: "here", t: "whole:LK", label: d.place.LK, cap: d.total.of(one(mine.taken)), segs: bar(mine) },
             { id: "there", t: `whole:${other}`, label: placeTitle(other, d), cap: d.total.of(one(theirs.taken)), segs: bar(theirs) },
           ]),
+      };
+    }
+
+    case "next": {
+      const v = d.truths;
+      const { all, more } = nextHundred(b, t.living, t.vatShare);
+      const bar = (o: typeof all) => segs2(["epf", o.retire, v.next.retire], ["tax", o.tax, w.tax], ["vat", o.vat, d.total.shop], ["keep", o.left, v.next.left]);
+      return {
+        title: v.next.title(more.left.toFixed(0)),
+        note: v.next.note,
+        legend: legend(["epf", v.next.retire, more.retire], ["tax", w.tax], ["vat", d.total.shop], ["keep", v.next.left]),
+        scene: (r) =>
+          barScene(r, [
+            { id: "all", t: "next:all", label: v.next.all, cap: v.of(all.left.toFixed(0)), segs: bar(all) },
+            { id: "more", t: "next:more", label: v.next.more, cap: v.of(more.left.toFixed(0)), segs: bar(more) },
+          ]),
+      };
+    }
+
+    case "laws": {
+      const v = d.truths.laws;
+      const list = underLaws(b.taxableMonthly);
+      const now = list.find((k) => k.id === LAW_NOW)!;
+      const top = list.filter((k) => k !== now && k.year < now.year).reduce((x, k) => (k.share > x.share ? k : x));
+      const none = list.every((k) => k.share < 0.05);
+      return {
+        title: none ? v.none : v.title(top.id, tenth(top.share), tenth(now.share)),
+        note: v.note,
+        scene: (r) => columnScene(r, list.map((k) => ({ id: k.id, t: `law:${k.id}`, label: k.id, cap: tenth(k.share), mine: k === now, segs: none ? segs2(["keep", 100, w.keep]) : segs2([k.id === "2027" ? "cost" : "tax", k.share, w.tax]) }))),
+      };
+    }
+
+    case "creep": {
+      const v = d.truths.creep;
+      const list = creep(p, t.longPrices);
+      const [first, last] = [list[0].share, list[10].share];
+      const from = today ? today.getFullYear() : 0;
+      return {
+        title: last < 0.05 ? v.none : v.title(tenth(first), tenth(last)),
+        note: v.note,
+        legend: last < 0.05 ? legend(["keep", w.keep]) : legend(["tax", v.today, first * 10], ["vat", v.extra, (last - first) * 10]),
+        controls: ["longPrices"],
+        scene: (r) =>
+          columnScene(
+            r,
+            list.map((k) => ({
+              id: String(k.year), t: `creep:${k.year}`, label: from ? String(from + k.year) : `+${k.year}`, cap: k.year % 5 === 0 ? tenth(k.share) : undefined,
+              segs: last < 0.05 ? segs2(["keep", 100, w.keep]) : segs2(["tax", Math.min(first, k.share), v.today], ["vat", k.share - first, v.extra]),
+            })),
+            { every: 5 }
+          ),
+      };
+    }
+
+    case "fund": {
+      const v = d.truths.fund;
+      const list = fundWorth();
+      const end = list[list.length - 1];
+      return {
+        title: v.title(end.buys.toFixed(0)),
+        note: v.note((end.rupees - 100).toFixed(0)),
+        legend: legend(["epf", v.buys], ["ghost", v.lost]),
+        scene: (r) =>
+          columnScene(r, list.map((k) => ({ id: String(k.year), t: `fund:${k.year}`, label: String(k.year), cap: k.buys.toFixed(0), segs: segs2(["epf", k.buys, v.buys], ["ghost", 100 - k.buys, v.lost]) }))),
+      };
+    }
+
+    case "couple": {
+      const v = d.truths.couple;
+      const { gross, one, half, more } = oneOrTwo(p);
+      const bar = (s: SalaryBreakdown, k: number) => segs(["keep", s.netMonthly * k, w.keep], ["tax", s.apitMonthly * k, w.tax], ["epf", s.employeeEpfMonthly * k, w.epf], ["other", s.otherDeductionsMonthly * k, w.other]);
+      return {
+        title: more > 0.5 ? v.title(n(more)) : v.same,
+        note: v.note,
+        legend: legend(["keep", w.keep], ["tax", w.tax, one.apitMonthly], ["epf", w.epf, one.employeeEpfMonthly]),
+        rupees: true,
+        scene: (r) =>
+          barScene(r, [
+            { id: "one", t: "couple:one", label: v.one(n(gross)), cap: v.inHand(n(one.netMonthly)), segs: bar(one, 1) },
+            { id: "two", t: "couple:two", label: v.two(n(gross / 2)), cap: v.inHand(n(half.netMonthly * 2)), segs: bar(half, 2) },
+          ]),
+      };
+    }
+
+    case "work": {
+      const v = d.truths.work;
+      const x = landed(t.item, priceOf(t), sizeOf(t), today);
+      const o = workFor(b, x.price, x.tax);
+      const kinds = { price: "ink", taxes: "vat", income: "tax", savings: "epf" } as const;
+      const parts = Object.keys(kinds) as Array<keyof typeof kinds>;
+      return {
+        title: v.title(d.imports.items[t.item], o ? workTime(o.all, d) : "0"),
+        note: v.note,
+        controls: ["item", "itemPrice", ...(ITEMS[t.item].size ? ["itemSize" as const] : [])],
+        scene: (r) =>
+          !o ? { dots: [], labels: [], shapes: [], hot: [] } :
+          ladderScene(
+            r,
+            [
+              ...parts.filter((k) => o[k] > 0.005).map((k) => ({ id: k, name: v.parts[k], value: o[k], kind: kinds[k], cap: workTime(o[k], d), t: `work:${k}`, ...(k === "price" && { whole: segs3(["ink", o[k]]) }) })),
+              { id: "all", name: v.parts.all, value: o.all, kind: "ink" as const, cap: workTime(o.all, d), t: "work:all", whole: segs3(...parts.map((k): [DotKind, number] => [kinds[k], o[k]])) },
+            ],
+            o.all
+          ),
       };
     }
 

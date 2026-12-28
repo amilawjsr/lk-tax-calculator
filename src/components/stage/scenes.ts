@@ -443,7 +443,7 @@ export function yearScene(rect: Rect, b: SalaryBreakdown, d: Dict): Scene {
   const counts = apportion(segs.map((s) => s.value), 365);
   const kinds = segs.flatMap((s, i) => Array<DotKind>(counts[i]).fill(s.kind));
   if (rect.w < rect.h) return monthBlocks(rect, kinds, d.months);
-  const gutter = 40;
+  const gutter = d.months.some((m) => m.length > 4) ? 56 : 40;
   const col = Math.min(26, (rect.w - gutter) / 31);
   const row = Math.min(col * 2, rect.h / 12);
   const x0 = rect.x + (rect.w - gutter - col * 31) / 2 + gutter;
@@ -543,8 +543,10 @@ export interface Column {
 export function columnScene(rect: Rect, cols: Column[], opts: { every?: number; from?: number; under?: string; over?: string } = {}): Scene {
   const totals = cols.map((c) => c.segs.reduce((s, x) => s + x.value, 0));
   const max = Math.max(...totals, 1);
+  // A low picture keeps its columns and drops the words about them
+  if (rect.h < 190) opts = { ...opts, over: undefined, under: undefined };
   const head = opts.over ? 64 : 30;
-  const h = rect.h - (opts.under ? 56 : 34) - head;
+  const h = Math.max(20, rect.h - (opts.under ? 56 : 34) - head);
   const slot = rect.w / cols.length;
   const colW = Math.min(slot * 0.74, 110);
   const area = totals.reduce((s, t) => s + (t / max) * h * colW, 0);

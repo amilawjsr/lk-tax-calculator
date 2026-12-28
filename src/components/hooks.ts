@@ -1,5 +1,6 @@
 "use client";
 
+import { keep } from "@/lib/device";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { DICTS, type Lang } from "@/lib/i18n";
 
@@ -87,11 +88,7 @@ export function useTheme() {
     document.documentElement.dataset.theme = id;
     const ground = THEMES.find((t) => t.id === id)?.ground;
     if (ground) document.querySelector('meta[name="theme-color"]')?.setAttribute("content", ground);
-    try {
-      localStorage.setItem("colours", id);
-    } catch {
-      // Private browsing: the choice just lasts for this visit
-    }
+    keep("colours", id);
   }, []);
   return { theme, setTheme };
 }
@@ -109,11 +106,7 @@ export function useLang() {
   );
   const setLang = useCallback((id: Lang) => {
     document.documentElement.lang = id;
-    try {
-      localStorage.setItem("lang", id);
-    } catch {
-      // Private browsing: the choice just lasts for this visit
-    }
+    keep("lang", id);
   }, []);
   return { lang, setLang, d: DICTS[lang] };
 }

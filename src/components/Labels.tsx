@@ -17,7 +17,7 @@ export function Label({ label: l, onLook }: { label: SceneLabel; onLook: (topic:
   if (l.count) {
     return (
       <Tag {...tap} className={`${live} absolute whitespace-nowrap text-center leading-tight`} style={{ left: l.x, top: l.y, transform: "translateX(-50%)" }}>
-        <div className="text-[1.15rem] font-semibold sm:text-2xl">
+        <div className={`font-semibold sm:text-2xl ${(l.n ?? 0) >= 1e8 ? "text-[0.9rem]" : "text-[1.15rem]"}`}>
           <Counted value={l.n ?? 0} wait={l.count.wait} time={l.count.time} />
         </div>
         <div className="text-[0.9rem] text-soft sm:text-base">

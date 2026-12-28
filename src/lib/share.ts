@@ -19,7 +19,7 @@ export function decodeProfile(hash: string): Profile | null {
   if (!PAY.some((k) => q.has(k))) return null;
   const num = (k: string) => {
     const v = Number(q.get(k));
-    return Number.isFinite(v) && v > 0 ? Math.min(v, 9_999_999_999) : 0;
+    return Number.isFinite(v) && v > 0 ? Math.min(v, 999_999_999) : 0;
   };
   const extras = { ...NO_EXTRAS };
   for (const k of EXTRA_KEYS) extras[k] = num(k);
