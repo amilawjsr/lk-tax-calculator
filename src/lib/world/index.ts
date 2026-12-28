@@ -2,7 +2,7 @@ import state from "@/data/state.json";
 import type { SalaryBreakdown } from "@/lib/tax-engine";
 import { US_STATES, usState, type UsStateId } from "./states";
 import { usCut } from "./taxes";
-import { country, taxed, TAXED, WORLD, type CountryId, type Part, type PlaceId } from "./places";
+import { country, taxed, WORLD, type CountryId, type Part, type PlaceId } from "./places";
 
 export * from "./places";
 export * from "./groups";
@@ -31,7 +31,7 @@ export const feelsLike = (id: PlaceId, local: number) => (local / buying(id)) * 
 export const samePay = (id: PlaceId, monthly: number) => ((monthly * 12) / buying(id, "LK")) * buying(id);
 
 /** Rupees a month at the bank's exchange rate. */
-export const atTheBank = (id: CountryId, local: number) => (local / WORLD.perUsd[country(id).currency]) * (WORLD.perUsd.LKR / 12);
+export const atTheBank = (id: PlaceId, local: number) => (local / WORLD.perUsd[WORLD.places[id].currency]) * (WORLD.perUsd.LKR / 12);
 
 export function outcome(id: CountryId, gross: number): Outcome {
   const cut = country(id).cut(gross);
@@ -82,13 +82,30 @@ export function guessWork(monthly: number): Work {
 }
 
 /** What `rupees` of one thing in Sri Lanka costs there, in local money */
-export function costThere(id: CountryId, rupees: number, part?: Part): number {
+export function costThere(id: PlaceId, rupees: number, part?: Part): number {
   const at = (c: PlaceId) => buying(id, c) * (part ? (WORLD.countries[c].parts?.[part] ?? 1) : 1);
   return (rupees * at(id)) / at("LK");
 }
 
 /** Yearly pay growth past prices, %. Held between 0 and 3, since pay rarely keeps up with fast output for long */
 export const payGrowth = (id: PlaceId) => Math.min(3, Math.max(0, WORLD.countries[id].grows ?? 0));
+
+/** Average yearly pay there before tax, in local money of today, where anyone official counts it */
+export function averagePay(id: PlaceId): number | null {
+  const c = WORLD.countries[id];
+  if (id === "LK") return c.usual ? c.usual * 12 : null;
+  if (taxed(id)) return typicalPay(id, 1);
+  if (!c.avg) return null;
+  let pay = c.avg * 12;
+  for (let y = c.avgYear! + 1; y <= THIS_YEAR; y++) pay *= 1 + rise(id, y) / 100;
+  return pay;
+}
+
+/** What something that costs 100 rupees here costs there, once the bank has changed the money */
+export const costsAbroad = (id: PlaceId, part?: Part) => atTheBank(id, costThere(id, 100, part)) * 12;
+
+/** Where the official exchange rate is far from the one people get, prices in rupees mean nothing: Sudan, Yemen and Zimbabwe */
+export const priced = (id: PlaceId) => costsAbroad(id) > 40 && costsAbroad(id) < 700;
 
 /** What savings there earn past prices, %, before tax. An old rate is set against the prices of its own year too. Unknown means they only keep up. */
 export function savingGrowth(id: CountryId): number {
@@ -98,17 +115,20 @@ export function savingGrowth(id: CountryId): number {
   return Math.min(3, Math.max(-2, bank.year < THIS_YEAR ? Math.min(gap, bank.rate - rise(id, bank.year)) : gap));
 }
 
-/** The yearly pay to ask for there, so take-home buys what `netMonthly` rupees buy here. */
-export function askFor(id: CountryId, netMonthly: number): number {
+/** The yearly pay that leaves `net` a year after their tax and insurance, all in local money */
+export function grossFor(id: CountryId, net: number): number {
   let low = 0;
-  let high = samePay(id, netMonthly) * 4 + 1;
+  let high = net * 4 + 1;
   for (let i = 0; i < 60; i++) {
     const mid = (low + high) / 2;
-    if (outcome(id, mid).keep < netMonthly) low = mid;
+    const { tax, social } = country(id).cut(mid);
+    if (mid - tax - social < net) low = mid;
     else high = mid;
   }
   return high;
 }
+/** The yearly pay to ask for there, so take-home buys what `netMonthly` rupees buy here. */
+export const askFor = (id: CountryId, netMonthly: number) => grossFor(id, samePay(id, netMonthly));
 
 export interface YearPrice {
   year: number;
@@ -172,7 +192,7 @@ export const stateKeeps = (state: UsStateId) => {
 export const shopTax = (id: PlaceId): number | null => (id === "US" ? US_STATES[usState()].sales : (STATE[id]?.vat ?? null));
 
 /** What countries are compared by. */
-export const MEASURES = ["income", "prices", "tax", "vat", "duty", "health", "school"] as const;
+export const MEASURES = ["income", "prices", "tax", "vat", "duty", "health", "school", "pension"] as const;
 export type Measure = (typeof MEASURES)[number];
 /** For these, a lower figure is better for you. */
 export const lowWins = (by: Measure) => by === "prices" || by === "vat" || by === "duty";
@@ -182,13 +202,14 @@ export function measure(id: PlaceId, by: Measure, b: SalaryBreakdown): number | 
   if (by === "prices") return pricesNow(id).rate;
   if (by === "tax") return keptShare(id, b);
   if (by === "vat") return shopTax(id);
+  if (by === "pension") return WORLD.countries[id].old?.pension ?? null;
   const s = STATE[id];
   return (by === "duty" ? s?.duty?.[0] : s?.[by]) ?? null;
 }
 
 /** Is `v` better than Sri Lanka's figure (1), worse (-1), or close enough to call the same (0)? */
 export function against(v: number, mine: number, by: Measure): 1 | 0 | -1 {
-  const near = { income: mine * 0.03, prices: 0.25, tax: 0.005, vat: 0.25, duty: 0.25, health: 0.1, school: 0.1 }[by];
+  const near = { income: mine * 0.03, prices: 0.25, tax: 0.005, vat: 0.25, duty: 0.25, health: 0.1, school: 0.1, pension: 1 }[by];
   if (Math.abs(v - mine) <= near) return 0;
   return v > mine === !lowWins(by) ? 1 : -1;
 }
@@ -197,38 +218,4 @@ export function against(v: number, mine: number, by: Measure): 1 | 0 | -1 {
 export function hiddenShare(id: PlaceId, kept: number, living: number, taxed: number): number {
   const rate = (shopTax(id) ?? 0) / 100;
   return kept * living * taxed * (rate / (1 + rate));
-}
-
-export type Priority = "balanced" | "pay" | "tax" | "prices";
-/** How much each thing counts, out of 100 */
-export const WEIGHTS: Record<Priority, { pay: number; tax: number; prices: number }> = {
-  balanced: { pay: 50, tax: 25, prices: 25 },
-  pay: { pay: 80, tax: 10, prices: 10 },
-  tax: { pay: 20, tax: 70, prices: 10 },
-  prices: { pay: 20, tax: 10, prices: 70 },
-};
-
-export interface Score extends Outcome {
-  points: { pay: number; tax: number; prices: number };
-  total: number;
-}
-
-/** Best first, with staying home on your own pay as one of the choices. In each contest the best country gets full marks, the worst none. */
-export function rankPlaces(priority: Priority, level: number, mine: Outcome): Score[] {
-  const w = WEIGHTS[priority];
-  const all = [mine, ...TAXED.map((id) => outcome(id, typicalPay(id, level)))].map((c) => ({ ...c, drift: pricesAhead(c.id) }));
-  const scale = (list: number[]) => {
-    const low = Math.min(...list);
-    const range = Math.max(...list) - low || 1;
-    return (v: number) => (v - low) / range;
-  };
-  const pay = scale(all.map((c) => c.keep));
-  const tax = scale(all.map((c) => c.share));
-  const prices = scale(all.map((c) => -c.drift));
-  return all
-    .map(({ drift, ...c }) => {
-      const points = { pay: pay(c.keep) * w.pay, tax: tax(c.share) * w.tax, prices: prices(-drift) * w.prices };
-      return { ...c, points, total: points.pay + points.tax + points.prices };
-    })
-    .sort((a, b) => b.total - a.total);
 }

@@ -149,7 +149,8 @@ describe("life in another country", () => {
   it("taxes bank interest by each country's own rule", () => {
     expect(interestTax(country("SG"), 100_000, 1_000)).toBe(0);
     expect(interestTax(country("DE"), 60_000, 1_000)).toBeCloseTo(263.75);
-    expect(interestTax(country("AU"), 100_000, 1_000)).toBeCloseTo(country("AU").cut(101_000).tax - country("AU").cut(100_000).tax);
+    // 30% band and the 2% Medicare levy, which is charged on all taxable income
+    expect(interestTax(country("AU"), 100_000, 1_000)).toBeCloseTo(320, 2);
   });
   it("tells a life that does not work out as what is missing each month, never as a debt", () => {
     const poor = live("BD", 300_000);

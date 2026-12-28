@@ -2,7 +2,7 @@
 import { LOANS, loanYears, sumCosts, type Cost } from "./costs";
 import { computeYear, NO_EXTRAS, salaryOf, scaleProfile, type Profile } from "./profile";
 import { STATUTORY_RATES } from "./tax-regimes";
-import { atTheBank, costThere, country, feelsLike, interestTax, ownFund, payGrowth, pricesAhead, rise, savingGrowth, THIS_YEAR, typicalPay, type CountryId, type Part } from "./world";
+import { atTheBank, costThere, country, feelsLike, interestTax, ownFund, payGrowth, pricesAhead, rise, savingGrowth, THIS_YEAR, typicalPay, taxed, type CountryId, type Part, type PlaceId } from "./world";
 
 export const HORIZONS = [5, 10, 15, 20] as const;
 export type Horizon = (typeof HORIZONS)[number];
@@ -57,7 +57,7 @@ export const realOf = (y: PlanYear) => ({ cash: y.cash / y.prices, pot: y.pot / 
 interface Outgo { living: number; loans: number; interest: number; owed: number }
 
 /** Costs that rise with prices, and loan payments that do not. Money put aside is not spent, so it is left out. */
-function outgoings(costs: Cost[], other: number, years: number, inflation: number): Outgo[] {
+export function outgoings(costs: Cost[], other: number, years: number, inflation: number): Outgo[] {
   const debts: readonly string[] = LOANS;
   const spent = costs.filter((c) => c.kind !== "saving");
   const living = sumCosts(spent.filter((c) => !debts.includes(c.kind))) * 12;
@@ -102,6 +102,30 @@ export function projectPlan(p: Profile, costs: Cost[], plan: Plan, a: Ahead, yea
   }
   return list;
 }
+
+export interface StillYear {
+  year: number;
+  /** A month of take-home in the rupees of that year, and what it buys in today's */
+  net: number;
+  buys: number;
+  /** A month of today's life, in today's money. Loan payments shrink, since they stay the same in rupees */
+  costs: number;
+}
+/** A salary that never rises again, while prices do. Other income keeps rising as planned. */
+export function standStill(p: Profile, costs: Cost[], plan: Plan, inflation: number, years: number = FAR): StillYear[] {
+  const out = outgoings(costs, p.other, years + 1, inflation);
+  return out.map(({ living, loans }, k) => {
+    const grow = (key: Rise) => p.extras[key] * (1 + (plan.rises[key] ?? inflation)) ** k;
+    const now: Profile = { ...p, extras: { ...NO_EXTRAS, bonus: p.extras.bonus, rentMonthly: grow("rentMonthly"), local: grow("local"), foreign: grow("foreign"), dividends: grow("dividends") } };
+    const rules = k === 0 ? p.year : "2027";
+    const y = computeYear(now, rules);
+    const net = (y.grossIncome - y.totalTax - salaryOf(now, rules).employeeEpfAnnual) / 12;
+    const prices = (1 + inflation) ** k;
+    return { year: k, net, buys: net / prices, costs: (living + loans) / 12 / prices };
+  });
+}
+/** The first year pay that never rises no longer covers this life */
+export const outgrown = (list: StillYear[]) => list.find((y) => y.costs > y.buys + 1)?.year ?? null;
 
 /** The first year with nothing left in the bank, if there is one */
 export const runsOut = (list: PlanYear[]) => list.find((y) => y.cash < -1)?.year ?? null;
@@ -155,7 +179,7 @@ export const asLife = (id: Life["id"], cash: number, pot: number, sent: number, 
 export const byLife = (x: Life, y: Life) => x.short - y.short || y.cash + y.pot - x.cash - x.pot;
 
 /** What each cost is priced by abroad. The rest follow prices in general. Money for the family is still sent home. */
-const PRICED: Partial<Record<Cost["kind"], Part>> = { home: "housing", food: "food", travel: "transport", fuel: "transport", phone: "phone", fun: "fun" };
+export const PRICED: Partial<Record<Cost["kind"], Part>> = { home: "housing", food: "food", travel: "transport", fuel: "transport", phone: "phone", fun: "fun" };
 /** Whoever pays no rent here still needs a home there. As in our example month, 27 of every 100 spent on living */
 const RENT = 0.27 / 0.73;
 
@@ -163,10 +187,13 @@ const RENT = 0.27 / 0.73;
 const LEAST = 0.4;
 
 /** A month of the same life there, in local money, but never less than a modest life there costs */
-export function livingThere(id: CountryId, costs: Cost[]): number {
-  const average = typicalPay(id, 1);
-  const cut = country(id).cut(average);
-  const least = ((average - cut.tax - cut.social) / 12) * LEAST;
+export function livingThere(id: PlaceId, costs: Cost[]): number {
+  let least = 0;
+  if (taxed(id)) {
+    const average = typicalPay(id, 1);
+    const cut = country(id).cut(average);
+    least = ((average - cut.tax - cut.social) / 12) * LEAST;
+  }
   const spent = costs.filter((c) => !(["saving", "family", ...LOANS] as string[]).includes(c.kind));
   const rented = spent.some((c) => c.kind === "home" && c.value > 0);
   return Math.max(least, sum(spent, (c) => costThere(id, c.value, PRICED[c.kind])) + (rented ? 0 : costThere(id, sumCosts(spent) * RENT, "housing")));

@@ -10,10 +10,10 @@ import { ITEM_IDS, ITEMS } from "@/lib/spending";
 import { SUPPORT_LINK } from "@/lib/support";
 import { country, MEASURES, taxedMembers, WORK } from "@/lib/world";
 import { GroupPicker, PlacePicker, StatePicker } from "./Place";
-import { workOf, offerOf, offerPlace, priceOf, rival, SIDES, sizeOf, taxGroup, taxGroups, type SideId, type StageId, type StageView, type Tuning } from "./stages";
+import { workOf, offerOf, offerPlace, placeOn, priceOf, rival, SIDES, sizeOf, taxGroup, taxGroups, type SideId, type StageId, type StageView, type Tuning } from "./stages";
 import { Choice, MoneyInput, Slider } from "./ui";
 
-const SLIDERS = ["inflation", "longPrices", "raise", "living", "level", "itemSize"];
+const SLIDERS = ["inflation", "longPrices", "raise", "living", "hike", "itemSize"];
 /** From half of the usual pay to three times it */
 const LEVELS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
 
@@ -42,7 +42,7 @@ export function Controls({ d, id, list, tuning: t, profile, net, onTune, onProfi
     longPrices: () => <Slider label={d.ui.prices} min={0} max={20} step={0.1} value={t.longPrices * 100} display={pct(t.longPrices)} onChange={(v) => onTune({ longPrices: v / 100 })} />,
     raise: () => <Slider label={d.ui.yearlyRaise} min={0} max={25} step={0.5} value={t.raise * 100} display={pct(t.raise)} onChange={(v) => onTune({ raise: v / 100 })} />,
     living: () => <Slider label={d.ui.livingCosts} min={10} max={id === "living" ? 150 : 100} value={t.living * 100} display={formatNumber(net * t.living)} onChange={(v) => onTune({ living: v / 100 })} />,
-    level: () => <Slider label={d.world.level} min={50} max={300} step={10} value={t.level * 100} display={pct(t.level, 0)} onChange={(v) => onTune({ level: v / 100 })} />,
+    hike: () => <Slider label={d.choose.hike} min={0} max={100} step={1} value={t.hike * 100} display={pct(t.hike, 0)} onChange={(v) => onTune({ hike: v / 100 })} />,
     work: () => <Pick label={d.plan.work} value={workOf(profile, t)} onChange={(work) => onTune({ work })} options={WORK.map((k) => ({ id: k, text: d.plan.works[k] }))} />,
     skill: () => <Pick label={d.plan.skill} value={String(t.skill)} onChange={(v) => onTune({ skill: Number(v) })} options={LEVELS.map((v) => ({ id: String(v), text: d.plan.level(v === 1 ? null : pct(v, 0)) }))} />,
     ahead: () => <Pick label={d.plan.years} value={String(t.plan.years)} onChange={(y) => onTune({ plan: { ...t.plan, years: Number(y) as (typeof HORIZONS)[number] } })} options={HORIZONS.map((h) => ({ id: String(h), text: d.plan.span(h) }))} />,
@@ -52,7 +52,6 @@ export function Controls({ d, id, list, tuning: t, profile, net, onTune, onProfi
     measure: () => <Pick label={d.world.by} value={t.measure} onChange={(measure) => onTune({ measure })} options={MEASURES.map((m) => ({ id: m, text: d.world.measures[m] }))} />,
     sort: () => <Choice label={d.world.sort} value={t.sort} onChange={(sort) => onTune({ sort })} options={(["regions", "peers"] as const).map((m) => ({ id: m, text: d.world.sorts[m] }))} />,
     side: () => <Choice label={d.versus.side} value={t.side} onChange={(side) => onTune({ side })} options={(Object.keys(SIDES) as SideId[]).map((m) => ({ id: m, text: d.versus.sides[m] }))} />,
-    priority: () => <Choice label={d.world.priority} value={t.priority} onChange={(priority) => onTune({ priority })} options={(["balanced", "pay", "tax", "prices"] as const).map((r) => ({ id: r, text: d.world.priorities[r] }))} />,
     rival: () => <PlacePicker d={d} value={rival(t)} onChange={(place) => onTune({ place, offer: null })} />,
     taxRival: () => <PlacePicker d={d} taxedOnly value={offerPlace(t)} onChange={(place) => onTune({ place, offer: null })} />,
     beside: () => (
@@ -65,8 +64,8 @@ export function Controls({ d, id, list, tuning: t, profile, net, onTune, onProfi
         )}
       </>
     ),
-    place: () => <PlacePicker d={d} home={id === "prices"} taxedOnly={id === "offer"} value={id === "prices" ? t.place : offerPlace(t)} onChange={(place) => onTune({ place, offer: null })} />,
-    offer: () => <Money label={d.world.offer} unit={country(offerPlace(t)).currency} value={offerOf(t)} onChange={(offer) => onTune({ offer })} />,
+    place: () => <PlacePicker d={d} home={id === "prices"} taxedOnly={id === "choose"} pricedOnly={id === "ppp" || id === "need"} value={placeOn(id, t)} onChange={(place) => onTune({ place, offer: null })} />,
+    offer: () => <Money label={d.world.offer} unit={country(offerPlace(t)).currency} value={offerOf(profile, t)} onChange={(offer) => onTune({ offer: offer || null, place: offerPlace(t) })} />,
     bill: () => <Money label={d.shop.bill} unit="LKR" value={t.bill} onChange={(bill) => onTune({ bill })} />,
     item: () => <Pick label={d.imports.item} value={t.item} onChange={(item) => onTune({ item, itemPrice: null, itemSize: null })} options={ITEM_IDS.map((k) => ({ id: k, text: d.imports.items[k] }))} />,
     itemPrice: () => <Money label={d.imports.itemPrice} unit="LKR" value={priceOf(t)} onChange={(itemPrice) => onTune({ itemPrice })} />,
@@ -110,7 +109,7 @@ export function Controls({ d, id, list, tuning: t, profile, net, onTune, onProfi
     rival: rival(t) === "US",
     taxRival: offerPlace(t) === "US",
     beside: t.beside && offerPlace(t) === "US",
-    place: id !== "prices" && offerPlace(t) === "US",
+    place: id !== "prices" && placeOn(id, t) === "US",
     taxGroup: taxedMembers(taxGroup(t)).includes("US"),
     lifeGroup: false,
   } as Partial<Record<(typeof list)[number], boolean>>;

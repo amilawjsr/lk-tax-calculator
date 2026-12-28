@@ -1872,6 +1872,86 @@ body {
 .guide-link:hover {
   color: var(--ink);
 }
+/* The next page of the story is the way most people should go */
+.guide-link[data-story="true"] {
+  justify-self: end;
+  padding: 0.2rem 0.9rem 0.2rem 1rem;
+  border-radius: 999px;
+  background: var(--keep);
+  color: var(--ground);
+  font-weight: 600;
+}
+.guide-link[data-story="true"]:hover {
+  color: var(--ground);
+  filter: brightness(1.08);
+}
+.guide-link[data-story="true"] .text-soft {
+  color: inherit;
+}
+.story {
+  display: flex;
+  gap: 0.3rem;
+  max-width: 15rem;
+  margin-bottom: 0.7rem;
+}
+.story li {
+  flex: 1;
+  height: 0.25rem;
+  border-radius: 999px;
+  background: var(--line);
+}
+.story li[data-done="true"] {
+  background: var(--keep);
+}
+@media (max-height: 600px) {
+  .story {
+    display: none;
+  }
+}
+@media (max-height: 600px) {
+  .words:has(.story) .controls {
+    display: flex;
+    flex-flow: row wrap;
+    gap: 0.35rem;
+  }
+  .words:has(.story) .controls > .pill {
+    min-height: 2.1rem;
+    padding: 0.1rem 0.7rem;
+    font-size: 0.875rem;
+  }
+  .words:has(.story) .controls > :not(.pill, button) {
+    flex-basis: 100%;
+  }
+  .words:has(.story):has(.range, input[type="text"]) ul {
+    display: none;
+  }
+}
+@media (max-width: 374px) {
+  .words:has(.story) .controls {
+    gap: 0.25rem;
+  }
+  .words:has(.story) .controls > .pill {
+    padding: 0.1rem 0.5rem;
+    font-size: 0.78rem;
+    gap: 0.35rem;
+  }
+  .guide-link[data-story="true"] {
+    padding: 0.2rem 0.6rem 0.2rem 0.8rem;
+    font-size: 0.8rem;
+  }
+}
+@media (orientation: landscape) and (min-width: 700px) {
+  .words:has(.story) .display {
+    font-size: calc(clamp(1.35rem, min(3.3vw, 6.4vh), 3.6rem) * var(--size, 1));
+  }
+  .words:has(.story) .controls {
+    flex-flow: row wrap;
+    align-items: center;
+  }
+  .words:has(.story) .controls > :not(.pill, button) {
+    flex-basis: 100%;
+  }
+}
 .zoom {
   display: flex;
   border-radius: 999px;

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, ArrowRightLeft, FileText, Lightbulb, Map as MapIcon, Minus, Play, Plus, Pointer, Search, SlidersHorizontal, TrendingUp, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowRightLeft, FileText, CircleHelp, Lightbulb, Map as MapIcon, Minus, Play, Plus, Search, SlidersHorizontal, TrendingUp, X } from "lucide-react";
 import { DEFAULT_PROFILE, grossForNet, grossOf, salaryOf, withGross, type Profile } from "@/lib/profile";
 import { decodeProfile, encodeProfile } from "@/lib/share";
 import { chooseUsState, taxed, type PlaceId } from "@/lib/world";
@@ -17,6 +17,7 @@ import { DetailCard } from "./DetailCard";
 import { detailOf, type Detail } from "./details";
 import { DetailsSheet, type DetailsTab } from "./DetailsSheet";
 import { Find } from "./Find";
+import { Help } from "./Help";
 import { useLang, useRect, useToday } from "./hooks";
 import { Label, Tip } from "./Labels";
 import { Logo } from "./Logo";
@@ -27,7 +28,7 @@ import { StreamEditor, StreamLabel, tellOf } from "./Money";
 import { Flag, PlaceList, Screen } from "./Place";
 import { DotField, LENS_TIME, START_SIZE, type Move, type Stagehand } from "./stage/DotField";
 import { topicAt, type Tile } from "./stage/scenes";
-import { buildStage, costName, costsOf, DEFAULT_TUNING, rival, roomOf, ROOM_IDS, ROOMS, roundTo3, settled, stageIds, type RoomId, type StageId, type Tuning } from "./stages";
+import { buildStage, costName, costsOf, DEFAULT_TUNING, rival, roomOf, ROOM_IDS, ROOMS, roundTo3, settled, stageIds, STORY, type RoomId, type StageId, type Tuning } from "./stages";
 import { Tools } from "./Tools";
 import { MoneyInput, Rich, SalarySlider, Swatch } from "./ui";
 
@@ -54,7 +55,7 @@ export function App() {
   /** The furthest step, so Forward knows whether there is one */
   const [top, setTop] = useState(0);
   const [sheet, setSheet] = useState<DetailsTab | null>(null);
-  const [screen, setScreen] = useState<"find" | "compare" | "plan" | "report" | "about" | null>(null);
+  const [screen, setScreen] = useState<"find" | "compare" | "plan" | "report" | "about" | "help" | null>(null);
   const [tip, setTip] = useState<{ topic: string; x: number; y: number } | null>(null);
   /** Which step of the guided look is showing */
   const [tour, setTour] = useState<number | null>(null);
@@ -84,6 +85,8 @@ export function App() {
   const room = roomOf(id);
   const views = room ? (ROOMS[room] as StageId[]).filter((v) => ids.includes(v)) : [];
   const after = ids[index + 1] ?? "home";
+  const chapter = STORY.indexOf(id);
+  const nextChapter = STORY.indexOf(after);
   const stage = useMemo(() => buildStage(id, profile, salary, tuning, today, d), [id, profile, salary, tuning, today, d]);
   const ready = rect && rect.w > 40 && rect.h > 40 && salary.grossMonthly > 0;
   const scene = useMemo(() => (ready ? stage.scene(rect) : null), [ready, stage, rect]);
@@ -557,6 +560,13 @@ export function App() {
 
         <div className="stage relative min-h-0 flex-1">
           <section key={names} className="words" data-way={move.way}>
+            {chapter >= 0 && (
+              <ol className="story" aria-label={d.guide.step(chapter + 1, STORY.length, d.stage[id])}>
+                {STORY.map((v, i) => (
+                  <li key={v} data-done={i <= chapter} />
+                ))}
+              </ol>
+            )}
             <h1 className="display" aria-live="polite">
               <Rich text={stage.title} />
             </h1>
@@ -691,13 +701,13 @@ export function App() {
 
         <footer className="foot">
           <div data-hold className="guide">
-            <button type="button" onClick={() => setTour(0)} className="show-me">
-              <Play aria-hidden className="h-4 w-4 shrink-0 fill-current" strokeWidth={1.75} />
-              {d.tour.start}
+            <button type="button" onClick={() => setScreen("help")} className="show-me">
+              <CircleHelp aria-hidden className="h-5 w-5 shrink-0" strokeWidth={1.75} />
+              {d.guide.open}
             </button>
             <div className="zoom">
-              <button type="button" onClick={() => setCoach(true)} aria-label={d.coach.open} title={d.coach.open}>
-                <Pointer className="h-5 w-5" strokeWidth={1.75} />
+              <button type="button" onClick={() => setTour(0)} aria-label={d.guide.see} title={d.guide.see}>
+                <Play className="h-[1.1rem] w-[1.1rem] fill-current" strokeWidth={1.75} />
               </button>
               <button type="button" className="by" onClick={further} aria-label={d.nav.further} title={d.nav.further} disabled={id === "home" && !zoomed}>
                 <Minus className="h-5 w-5" strokeWidth={1.75} />
@@ -706,9 +716,9 @@ export function App() {
                 <Plus className="h-5 w-5" strokeWidth={1.75} />
               </button>
             </div>
-            <button type="button" className="guide-link justify-end text-right" onClick={() => goTo(after)}>
+            <button type="button" className="guide-link justify-end text-right" data-story={nextChapter >= 0} onClick={() => goTo(after)}>
               <span>
-                <span className="text-soft">{d.nav.next}: </span>
+                <span className="text-soft">{nextChapter >= 0 ? `${nextChapter + 1}/${STORY.length} ` : `${d.nav.next}: `}</span>
                 {d.stage[after]}
               </span>
               <ArrowRight aria-hidden className="h-[1.1rem] w-[1.1rem] shrink-0" strokeWidth={1.75} />
@@ -749,6 +759,24 @@ export function App() {
       {screen === "find" && (
         <Find d={d} ids={ids} here={id} onAbout={() => setScreen("about")} onClose={() => setScreen(null)} onPlace={compare}
           onView={(v) => {
+            setScreen(null);
+            goTo(v);
+          }}
+        />
+      )}
+      {screen === "help" && (
+        <Help d={d} id={id} ids={ids} profile={profile} salary={salary} tuning={tuning} onAbout={() => setScreen("about")} onClose={() => setScreen((s) => (s === "help" ? null : s))}
+          onShow={() => {
+            setScreen(null);
+            if (trail.length) goTo(id);
+            setTour(0);
+          }}
+          onCoach={() => {
+            setScreen(null);
+            setCoach(true);
+          }}
+          onView={(v, patch) => {
+            if (patch) tune(patch);
             setScreen(null);
             goTo(v);
           }}

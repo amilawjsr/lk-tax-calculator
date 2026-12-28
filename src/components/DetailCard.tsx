@@ -9,6 +9,8 @@ import { Swatch } from "./ui";
 import type { Detail, DetailRow } from "./details";
 import type { DotKind } from "./stage/scenes";
 
+export type { DetailRow };
+
 const BAR: Record<DotKind, string> = {
   keep: "bg-keep",
   tax: "bg-tax",
@@ -88,6 +90,20 @@ export function DetailCard({
         )}
       </div>
     </section>
+  );
+}
+
+/** The same bars outside a card, where nothing leads deeper */
+export function Bars({ rows }: { rows: DetailRow[] }) {
+  const max = Math.max(...rows.map((r) => r.size ?? 0), 1e-9);
+  return (
+    <ul className="mt-2">
+      {rows.map((r) => (
+        <li key={r.text} className="py-1.5">
+          <Line row={r} max={max} />
+        </li>
+      ))}
+    </ul>
   );
 }
 

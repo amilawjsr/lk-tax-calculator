@@ -12,6 +12,19 @@ Tap a stream to change it. The river answers at once. **Add expenses** opens a b
 
 What the plan assumes: Budget 2027 becomes law next year, tax steps stay where they are, EPF earns 9%, money short in a year is owed without interest, and homes and vehicles are not counted.
 
+## The story in six pages
+
+The green button on each page leads through **My future**, from "is this pay enough" to "what should I do":
+
+1. **If nothing changes:** what today's pay buys in 5, 10, 15 and 20 years with no raise, and the year it stops covering your costs.
+2. **Years ahead:** the same with your raises, savings and loans.
+3. **Prices abroad:** what 100 rupees of rent, food or travel here costs there. This is buying power (PPP).
+4. **Pay you need abroad:** the lowest legal, average and usual pay there, next to the pay that covers your life, buys what you buy now, and beats staying. An offer can be typed in.
+5. **Life in other countries:** what is left there after 5 to 20 years.
+6. **Stay, switch or move?** Staying without raises, staying with them, a better paid job here, and moving, side by side, with the raise here that would match moving.
+
+The sums are in `src/lib/moving.ts`. No Sri Lankan figures exist for how much a new job adds, so that raise starts at 20% and has a slider. A move is called better only by the money left. Visas, flights, schooling and being far from family are not counted, and the page says so.
+
 **Life in other countries** is worked out year by year in each country's own money, for 5, 10, 15 or 20 years:
 
 - **Pay** is the usual pay there for your kind of work, which you can change. It is guessed from your salary to begin with, but never as a manager.
@@ -30,12 +43,12 @@ Pay, costs and the plan are kept on the device and never sent anywhere.
 
 **PDF report** turns the same numbers and pictures into five A4 pages: the month, the tax, the next steps, the future and other countries. The pages show on screen first. The file is made on the device, in the language in use.
 
-A short guide shows the gestures on the first visit. The hand button opens it again.
+**Help** explains the page that is open, and every word used, such as PPP, EPF or inflation, with your own numbers. It can be searched. A short guide shows the gestures on the first visit, and Help opens it again.
 
 | To do this | Do this |
 | --- | --- |
 | Go deeper | Tap a stream and choose **See inside**, or pick a room at the top. Any part of a picture can be tapped |
-| Understand a picture | **Show me** walks through it one part at a time |
+| Understand a picture | The play button walks through it one part at a time |
 | Zoom | Pinch, turn the wheel, or use the + and − buttons. Drag to move around. Zooming into a stream opens it |
 | Go back or forward | The arrows at the top, the browser's own buttons, or the phone's back gesture |
 | Go up | Zoom out, or press Escape. **Map** always returns to the start |
@@ -46,14 +59,13 @@ A short guide shows the gestures on the first visit. The hand button opens it ag
 
 | Room | Views |
 | --- | --- |
-| Your pay | Payday, bigger salaries, raises, job or contract, all your income |
+| Your pay | Payday, bigger salaries, raises, job or contract, which way of working, all your income |
 | Income tax | Tax bands, your year in days, Budget 2027 |
-| Savings | Retirement (assumes 9% a year from a zero balance. EPF paid 10.75% for 2025), ten years |
-| My future | Years ahead, which way of working, life in other countries |
+| My future | The six pages above |
+| Savings | Retirement (assumes 9% a year from a zero balance. EPF paid 10.75% for 2025), EPF against prices |
 | Spending | Living costs, tax on shopping, buying from abroad, all your taxes |
-| Hidden truths | What reaches you of the next 100 your company spends, your pay under every tax law since 2018, tax that grows with no new law, EPF against prices, one pay or two, days of work behind a purchase |
-| Other countries | Side by side, world map, world ranking, groups, country by country, price history |
-| Moving abroad | Tax by country, what pay buys, best country, check an offer |
+| Hidden truths | What reaches you of the next 100 your company spends, your pay under every tax law since 2018, tax that grows with no new law, one pay or two, days of work behind a purchase |
+| Other countries | Side by side, tax by country, world map, world ranking, groups, country by country, price history |
 | The tax system | Is it a good deal, where tax comes from |
 | What to do | Best steps by yearly value, tax dates |
 
@@ -143,6 +155,8 @@ Groups are parts of the world, or peers of Sri Lanka: similar income (0.75 to 1.
 | What a salary buys | World Bank buying power for household spending, moved to this year by the two countries' prices. Until version 1.2 it was the price of everything a country produces, which made Singapore look a fifth cheaper than it is |
 | Prices of food, homes, transport, phones and leisure | World Bank International Comparison Program, 2021 |
 | Pay by kind of work | ILO earnings by occupation, newest survey. Where that survey and our average cover different workers, halfway between the two. Japan, New Zealand and China have none, so the usual pattern of the others stands in. Hong Kong's is from 2016, Canada's 2014 and Dubai's 2009 |
+| Lowest legal pay | ILO, mostly 2024. Newer official figures for Sri Lanka, Australia, New Zealand, the UK, Canada (federal) and Japan (average of its prefectures). Left out where it is not a monthly figure for the whole country, such as Indonesia |
+| Pensions and help without work | ILO: how many people get them. OECD: how much of their pay a pension replaces, and the age it starts. Years needed before a pension: the pension offices of the US, UK, Australia, Canada, New Zealand, Germany, Japan and South Korea |
 | Bank interest | OECD three-month rates, newest month. Elsewhere World Bank deposit rates since 2023. The dollar's rate for Dubai and Saudi Arabia |
 | Tax on interest, compulsory retirement accounts | PwC Worldwide Tax Summaries, December 2026 |
 | Average pay in China, Malaysia, South Africa, Kenya, Saudi Arabia | National statistics offices, 2025 or 2026. China covers urban non-private employers, South Africa formal jobs |
@@ -160,7 +174,8 @@ Groups are parts of the world, or peers of Sri Lanka: similar income (0.75 to 1.
 - **US states:** California is the default. It is the largest state, and [one in five Sri Lankan Americans lives there](https://www.pewresearch.org/race-and-ethnicity/fact-sheet/asian-americans-sri-lankans-in-the-u-s/). New York City, Texas and New Jersey have the next largest communities. Florida, Washington, Illinois and Massachusetts add more states with no tax on pay and with one flat rate. `src/lib/world/states.ts` has each state's 2026 income tax, payroll charges and sales tax, from the tax offices of California and New York and the Tax Foundation. Average pay and prices are for the whole country, so an expensive state buys less than shown.
 - **Estimated in the state rules:** where California's personal credit starts to fade (about 260,800) and where Massachusetts' extra 4% starts (about 1,107,750).
 - **New arrivals:** Singapore is worked out for a foreigner on a work pass, who pays no CPF. Vietnam, Malaysia, the Philippines and Saudi Arabia also use the rules for foreign workers. Special schemes for newcomers, such as the Dutch 30% ruling, are left out.
-- **Best country** scores pay, tax and expected prices, each from the worst country to the best. Visas, housing, health care and schools are not counted.
+- **Official exchange rates:** in Sudan, Yemen and Zimbabwe the official rate is far from the one people get, so prices and pay needed there are not shown.
+- **Dollar figures:** Liberia's and Somalia's figures are published in US dollars, so they are shown in dollars.
 
 ### Assumptions to know about
 

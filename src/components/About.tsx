@@ -60,6 +60,8 @@ const SOURCES = {
   pay: "https://www.oecd.org/en/topics/taxing-wages.html",
   costs: "https://www.worldbank.org/en/programs/icp",
   abroad: "https://taxsummaries.pwc.com/",
+  old: "https://www.social-protection.org/gimi/WSPDB.action",
+  wages: "https://ilostat.ilo.org/topics/wages/",
   rates: "https://www.exchangerate-api.com/",
 } as const;
 
