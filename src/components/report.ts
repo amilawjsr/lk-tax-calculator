@@ -1,16 +1,22 @@
 import { sumCosts } from "@/lib/costs";
 import { upcomingDates } from "@/lib/dates";
-import { formatNumber as n, formatShortPercent as pct } from "@/lib/formatters";
+import { formatCompactLKR as short, formatNumber as n, formatShortPercent as pct } from "@/lib/formatters";
 import type { Dict, Lang } from "@/lib/i18n";
 import { findMoves, gainOf, isMaybe, sorted, type Move } from "@/lib/moves";
 import { writePdf, type PdfPage } from "@/lib/pdf";
+import { whoTaxes } from "@/lib/border";
+import { mustFile } from "@/lib/filing";
+import { debtFree, HORIZONS, OUTLOOKS, realOf, runsOut, strayed, type Life } from "@/lib/future";
+import { gratuity } from "@/lib/leaving";
+import { CHOICES } from "@/lib/moving";
 import { computeYear, type Profile } from "@/lib/profile";
+import { CHECKED, SOURCES } from "@/lib/rules";
 import type { SalaryBreakdown } from "@/lib/tax-engine";
 import type { PlaceId } from "@/lib/world";
 import { SITE_URL } from "@/lib/site";
 import { detailOf, type DetailRow } from "./details";
 import { riverAt, type DotKind, type Rect, type Scene, type Tile } from "./stage/scenes";
-import { buildStage, costsOf, hasExamples, roundTo3, wholeTax, type StageId, type Tuning } from "./stages";
+import { aheadOf, buildStage, costsOf, futures, hasExamples, lifeCap, localMoney, missingIn, needName, needRows, offerOf, offerPlace, rangeTitle, target, wayName, waysOf, roundTo3, wholeTax, type StageId, type Tuning } from "./stages";
 
 /** A page is drawn at the size of A4 on a screen, then sharpened for print */
 const [W, H, SHARP] = [794, 1123, 2.5];
@@ -38,7 +44,7 @@ const INK: Record<DotKind | "ground" | "lift" | "soft" | "line", string> = {
 export interface Report {
   file: File;
   /** Each page as a picture, to look at before saving */
-  pages: Array<{ url: string; title: string }>;
+  pages: Array<{ url: string; title: string; /** How far its words ran past the bottom, which should be nothing */ over: number }>;
 }
 
 export interface ReportInput {
@@ -59,6 +65,8 @@ interface Ink {
   /** Narrows the words to fit */
   max?: number;
 }
+
+const OUTLOOK_INK = { bad: "tax", mid: "ink", good: "keep" } as const;
 
 const loadFlag = (id: PlaceId) =>
   new Promise<[PlaceId, HTMLImageElement | null]>((done) => {
@@ -81,7 +89,7 @@ export async function makeReport({ d, lang, profile, salary, tuning, today }: Re
   await document.fonts.ready;
 
   const view = (id: StageId) => buildStage(id, profile, salary, tuning, today, d);
-  const flags = new Map(await Promise.all(["LK" as PlaceId, ...flagged([view("taxes"), view("versus"), view("total")])].map(loadFlag)));
+  const flags = new Map(await Promise.all(["LK" as PlaceId, ...flagged([view("total"), view("choose")])].map(loadFlag)));
 
   // ---- words
   const font = (size: number, weight: number) => (ctx.font = `${weight} ${size}px ${family}`);
@@ -196,7 +204,8 @@ export async function makeReport({ d, lang, profile, salary, tuning, today }: Re
       disc(x + 5, y + 9, 5, INK[l.kind]);
       x += 17 + write(l.text, x + 17, y + 14, { size: 13.5 }) + 20;
     }
-    if (extra) write(extra, x, y + 14, { size: 13.5, color: INK.soft });
+    font(13.5, 400);
+    if (extra && x + ctx.measureText(extra).width < W - SIDE) write(extra, x, y + 14, { size: 13.5, color: INK.soft });
   };
 
   /** Pictures grow or shrink so each page is full, however long its words are */
@@ -234,8 +243,8 @@ export async function makeReport({ d, lang, profile, salary, tuning, today }: Re
   const day = d.date(today.getDate(), d.months[today.getMonth()]) + ` ${today.getFullYear()}`;
   const pages: Report["pages"] = [];
   const files: PdfPage[] = [];
-  const draws: Array<{ title: string; draw: (y: number) => number }> = [];
-  const page = (title: string, draw: (y: number) => number) => draws.push({ title, draw });
+  const draws: Array<{ title: string; draw: (y: number) => number; most: number }> = [];
+  const page = (title: string, draw: (y: number) => number, most = 1.22) => draws.push({ title, draw, most });
 
   const net = salary.netMonthly;
   const costs = costsOf(tuning, net);
@@ -245,8 +254,24 @@ export async function makeReport({ d, lang, profile, salary, tuning, today }: Re
   const moves = findMoves(profile, tuning.inflation);
   const groups: Array<[string, Move[]]> = [[d.moves.you, sorted(moves)[0]], [d.moves.maybe, sorted(moves)[1]]];
 
+  const filing = mustFile(profile, tuning.facts);
+  const { years } = tuning.plan;
+  const all = futures(profile, costs, tuning);
+  const half = (WIDE - 32) / 2;
+  const right = SIDE + half + 32;
+  const heading = (words: string, x: number, y: number) => {
+    write(words, x, y + 15, { size: 16, weight: 600, max: x === SIDE ? WIDE : half });
+    return y + 28;
+  };
+  /** A name in bold and what it means, one under the other */
+  const point = (name: string, text: string, x: number, y: number, max: number, color: string) => {
+    disc(x + 5, y + 9, 5, color);
+    y = wrap(`*${name}*`, x + 20, y, max - 20, { size: 14 });
+    return wrap(text, x + 20, y + 1, max - 20, { size: 12.5, color: INK.soft }) + 7;
+  };
+
   page(r.pages[0], (y) => {
-    y = section("home", y, 500);
+    y = section("home", y, 440);
     const cards: Array<[string, string, string, DotKind]> = [
       [d.home.hand, n(net), d.home.of100(pct(salary.takeHomeRatio)), "keep"],
       [r.allTax, n(allTax), d.home.of100(pct(allTax / Math.max(1, salary.grossMonthly))), "tax"],
@@ -260,28 +285,47 @@ export async function makeReport({ d, lang, profile, salary, tuning, today }: Re
       write(figure, x + 16, y + 57, { size: 27, weight: 600, color: INK[kind], max: w - 32 });
       write(sub, x + 16, y + 78, { size: 12.5, color: INK.soft, max: w - 32 });
     });
-    y += 122;
+    y += 118;
     write(r.short, SIDE, y + 14, { size: 17, weight: 600 });
-    y += 32;
-    const told: Array<[StageId, DotKind, number]> = [["bands", "tax", 2], ["raise", "epf", 3], ["still", "keep", 4], ["choose", "ink", 5]];
-    for (const [id, kind, at] of told) {
+    y += 30;
+    const told: Array<[string, DotKind, number]> = [
+      [view("bands").title, "tax", 2],
+      [`${d.asks.file} ${d.filing.title[filing.answer]}`, filing.answer === "yes" ? "tax" : "keep", 2],
+      [view("raise").title, "epf", 3],
+      [view("still").title, "cost", 4],
+      [rangeTitle(all, years, today, d), "keep", 4],
+      [view("choose").title, "ink", 5],
+    ];
+    for (const [words, kind, at] of told) {
       disc(SIDE + 6, y + 9, 6, INK[kind]);
-      const next = wrap(view(id).title, SIDE + 26, y, WIDE - 110, { size: 16 });
+      const next = wrap(words, SIDE + 26, y, WIDE - 110, { size: 15.5 });
       write(r.page(at), W - SIDE, y + 14, { size: 12.5, color: INK.soft, align: "right" });
-      y = next + 8;
+      y = next + 6;
     }
-    return !hasExamples(tuning) ? y : wrap(r.example, SIDE, y + 4, WIDE, { size: 13, color: INK.soft });
+    // What it was all worked out from
+    const from = [profile.mode === "employee" ? r.pay(n(profile.basic), n(profile.fixed), n(profile.variable + profile.other + profile.exempt)) : "", r.saved(n(tuning.plan.saved), n(tuning.plan.pot)), hasExamples(tuning) ? `${r.example}.` : ""];
+    return wrap(from.filter(Boolean).join(" "), SIDE, y + 4, WIDE, { size: 12.5, color: INK.soft });
   });
 
   page(r.pages[1], (y) => {
-    y = section("bands", y, 290);
+    y = section("bands", y, 235);
     const steps = detailOf("money:tax", "bands", profile, salary, tuning, today, d)?.sections[0];
     if (steps?.rows.length) y = table(steps.title, steps.rows, y);
-    return section("total", y + 6, 200);
+    y = section("total", y, 165);
+    // Who files, and when
+    let a = wrap(d.filing.title[filing.answer], SIDE, heading(d.asks.file, SIDE, y), half, { size: 15.5 }) + 3;
+    a = wrap(filing.answer === "yes" ? d.filing.because(filing.why.map((f) => d.filing.facts[f][0])) : d.filing.note[filing.answer], SIDE, a, half, { size: 13, color: INK.soft }) + 7;
+    a = wrap(`*${d.filing.papers[0]}.* ${d.filing.papers[1]}.`, SIDE, a, half, { size: 13, color: INK.soft });
+    let b = heading(d.dates.empty, right, y);
+    for (const k of upcomingDates(today, filing.answer === "yes" || computeYear(profile).needsReturn, d).slice(0, 5)) {
+      write(k.when, right, b + 13, { size: 14, weight: 600, max: 78 });
+      b = wrap(k.text, right + 90, b, half - 90, { size: 14, color: INK.soft }) + 4;
+    }
+    return Math.max(a, b);
   });
 
   page(r.pages[2], (y) => {
-    y = section("raise", y, 320);
+    y = section("raise", y, 270);
     write(r.best, SIDE, y + 16, { size: 20, weight: 600 });
     y += 34;
     for (const [title, list] of groups) {
@@ -295,33 +339,106 @@ export async function makeReport({ d, lang, profile, salary, tuning, today }: Re
       }
       y += 6;
     }
-    return y;
+    // Only a job in Sri Lanka comes with gratuity
+    if (profile.mode !== "employee") return y;
+    y = table(r.gratuity, [5, 10, 20].map((k) => ({ kind: "keep", size: gratuity(profile, k).kept, text: d.leaving.years(k), show: n(gratuity(profile, k).kept) })), y + 4) - 16;
+    return wrap(`${d.leaving.note}. ${r.gratuityNote}`, SIDE, y, WIDE, { size: 12.5, color: INK.soft });
   });
 
   page(r.pages[3], (y) => {
-    y = section("still", y, 355);
-    return section("future", y + 16, 355);
+    y = section("still", y, 280);
+    y = wrap(rangeTitle(all, years, today, d), SIDE, y + 4, WIDE, { size: 27, weight: 300 }) + 3;
+    y = wrap(r.unsure, SIDE, y, WIDE, { size: 14.5, color: INK.soft });
+    const expected = view("future");
+    if (expected.legend) legend(expected.legend, null, y + 6);
+    y += 40;
+    // The three futures side by side, drawn to one scale
+    const w = (WIDE - 40) / 3;
+    const tall = 235 * stretch;
+    pictures += 235;
+    OUTLOOKS.forEach((o, i) => {
+      const x = SIDE + i * (w + 20);
+      const how = strayed(aheadOf(tuning), o);
+      write(d.range[o], x, y + 14, { size: 15.5, weight: 600, color: INK[OUTLOOK_INK[o]] });
+      wrap(r.mix(pct(how.raise), pct(how.inflation)), x, y + 21, w, { size: 12.5, color: INK.soft });
+      paint(buildStage("future", profile, salary, { ...tuning, outlook: o }, today, d).scene({ x, y: y + 58, w, h: tall }));
+    });
+    y += 58 + tall + 20;
+    // The same three, at every distance
+    write(r.today, SIDE, y + 14, { size: 14.5, weight: 600, max: 230 });
+    const col = (i: number) => W - SIDE - (HORIZONS.length - 1 - i) * 112;
+    HORIZONS.forEach((k, i) => write(d.plan.span(k), col(i), y + 14, { size: 13.5, color: k === years ? INK.ink : INK.soft, weight: k === years ? 600 : 400, align: "right", max: 104 }));
+    y += 24;
+    for (const o of OUTLOOKS) {
+      box(SIDE, y, WIDE, 1, 0, INK.line);
+      disc(SIDE + 6, y + 14, 5, INK[OUTLOOK_INK[o]]);
+      write(d.range[o], SIDE + 20, y + 19, { size: 14 });
+      HORIZONS.forEach((k, i) => {
+        const gone = runsOut(all[o].slice(0, k + 1)) !== null;
+        write(gone ? r.gone : short(Math.round(realOf(all[o][k]).all)), col(i), y + 19, { size: 14.5, weight: 600, color: gone ? INK.tax : INK.ink, align: "right", max: 104 });
+      });
+      y += 28;
+    }
+    const clear = debtFree(costs);
+    return wrap([d.plan.note, clear !== null ? d.plan.clear(String(today.getFullYear() + clear)) : ""].join(" "), SIDE, y + 4, WIDE, { size: 12.5, color: INK.soft });
   });
 
   page(r.pages[4], (y) => {
-    y = section("choose", y, 250);
-    y = section("versus", y + 4, 270);
-    const dates = upcomingDates(today, computeYear(profile).needsReturn, d).slice(0, 3);
-    const half = (WIDE - 32) / 2;
-    write(d.dates.empty, SIDE, y + 14, { size: 16, weight: 600 });
-    let a = y + 30;
-    for (const k of dates) {
-      write(k.when, SIDE, a + 13, { size: 14, weight: 600 });
-      a = wrap(k.text, SIDE + 74, a, half - 74, { size: 14, color: INK.soft }) + 5;
-    }
-    const x = SIDE + half + 32;
-    write(r.about, x, y + 14, { size: 16, weight: 600 });
-    let b = y + 30;
-    for (const line of [profile.year === "2027" ? r.rules2027 : r.rules, r.assume(pct(tuning.inflation), pct(tuning.longPrices), pct(tuning.raise)), r.world(wholeTax("LK", salary, tuning).taken.toFixed(0)), d.ui.advice]) b = wrap(line, x, b, half, { size: 12.5, color: INK.soft }) + 5;
+    const place = offerPlace(tuning);
+    /** What a view says, then its figures as slim bars. Dots would need more room than three of them have here */
+    const lines = (id: StageId, rows: Array<{ name: string; show: string; parts: Array<[DotKind, number]> }>, most: number) => {
+      const v = view(id);
+      y = wrap(v.title, SIDE, y, WIDE, { size: 22, weight: 300 }) + 2;
+      if (v.note) y = wrap(v.note, SIDE, y, WIDE, { size: 13.5, color: INK.soft }) + 6;
+      if (id === "choose" && v.legend) {
+        legend(v.legend, `${r.today}${lang === "en" ? "" : ","} ${d.plan.span(years)}`, y);
+        y += 24;
+      }
+      const step = Math.max(20, 24 * stretch);
+      pictures += rows.length * 24;
+      for (const k of rows) {
+        write(k.name, SIDE, y + 14, { size: 14, max: 262 });
+        const room = 312;
+        let x = SIDE + 278;
+        box(x, y + 4, room, 11, 3, INK.lift);
+        for (const [kind, value] of k.parts) {
+          const w = (Math.max(0, value) / most) * room;
+          box(x, y + 4, w, 11, 3, INK[kind]);
+          x += w;
+        }
+        write(k.show, W - SIDE, y + 14, { size: 14.5, weight: 600, align: "right", max: 102 });
+        y += step;
+      }
+      y += 16;
+    };
+    const { ways } = waysOf(profile, salary, tuning);
+    const ends = CHOICES.map((k) => ({ k, l: ways[k][years] }));
+    const parts = (l: Life): Array<[DotKind, number]> => (l.short ? [["tax", missingIn(l, years)]] : [["keep", l.cash], ["epf", l.pot]]);
+    lines("choose", ends.map(({ k, l }) => ({ name: wayName(k, tuning, d), show: lifeCap(l, d), parts: parts(l) })), Math.max(1, ...ends.map(({ l }) => parts(l).reduce((sum, [, v]) => sum + Math.max(0, v), 0))));
+    const where = target(tuning);
+    const pays = needRows(where, profile, salary, tuning).filter((k) => k.id !== "same" && (k.id !== "cover" || !needRows(where, profile, salary, tuning).some((q) => q.id === "beat")));
+    lines("need", pays.map((k) => ({ name: needName(k.id, tuning, where, d), show: localMoney(where, k.value), parts: [[k.kind, k.value]] })), Math.max(1, ...pays.map((k) => k.value)));
+    const o = whoTaxes(tuning.moving, place, offerOf(profile, tuning), profile);
+    lines("border", [["LK" as PlaceId, o.here] as const, [place as PlaceId, o.there] as const].map(([id, tax]) => ({ name: d.border.takes(d.place[id]), show: tax < 0.05 ? d.border.nothing : `${tax.toFixed(0)}%`, parts: [["tax", tax]] })), 100);
+    const cards = view("border").board?.[0].cards ?? [];
+    const tops = [y - 6, y - 6];
+    cards.forEach((c, i) => {
+      const side = i % 2;
+      tops[side] = point(c.title, c.text ?? "", side ? right : SIDE, tops[side], half, INK.keep);
+    });
+    y = Math.max(...tops) + 8;
+    let a = heading(r.about, SIDE, y);
+    let b = y + 28;
+    const small = { size: 12.5, color: INK.soft };
+    const checked = new Date(`${CHECKED}T00:00:00Z`);
+    const base = [profile.year === "2027" ? r.rules2027 : r.rules, `${d.law.checked(`${d.date(checked.getUTCDate(), d.months[checked.getUTCMonth()])} ${checked.getUTCFullYear()}`)}.`, r.assume(pct(tuning.inflation), pct(tuning.longPrices), pct(tuning.raise)), r.world(wholeTax("LK", salary, tuning).taken.toFixed(0))];
+    for (const line of base) a = wrap(line, SIDE, a, half, small) + 3;
+    const yours = [r.sources(SOURCES.act2026.name), d.ui.advice];
+    for (const line of yours) b = wrap(line, right, b, half, small) + 3;
     return Math.max(a, b);
-  });
+  }, 1.6);
 
-  for (const [i, { title, draw }] of draws.entries()) {
+  for (const [i, { title, draw, most }] of draws.entries()) {
     const clear = () => {
       ctx.setTransform(SHARP, 0, 0, SHARP, 0, 0);
       ctx.globalAlpha = 1;
@@ -333,7 +450,7 @@ export async function makeReport({ d, lang, profile, salary, tuning, today }: Re
     pictures = 0;
     clear();
     const end = draw(94);
-    stretch = Math.max(0.5, Math.min(1.22, 1 + (BOTTOM - 8 - end) / pictures));
+    stretch = Math.max(0.38, Math.min(most, 1 + (BOTTOM - 8 - end) / pictures));
     clear();
     // The mark, and what this page is about
     ctx.save();
@@ -348,13 +465,13 @@ export async function makeReport({ d, lang, profile, salary, tuning, today }: Re
     write(title, W - SIDE, 43, { size: 14, weight: 600, align: "right" });
     write(day, W - SIDE, 60, { size: 12, color: INK.soft, align: "right" });
     box(SIDE, 74, WIDE, 1, 0, INK.line);
-    draw(94);
+    const over = Math.max(0, Math.round(draw(94) - BOTTOM));
     box(SIDE, BOTTOM + 8, WIDE, 1, 0, INK.line);
     write(SITE_URL.replace(/^https?:\/\//, ""), SIDE, BOTTOM + 30, { size: 12, color: INK.soft });
     write(`${i + 1} / ${draws.length}`, W - SIDE, BOTTOM + 30, { size: 12, color: INK.soft, align: "right" });
     const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/jpeg", 0.9));
     if (!blob) throw new Error("The page could not be drawn");
-    pages.push({ url: URL.createObjectURL(blob), title });
+    pages.push({ url: URL.createObjectURL(blob), title, over });
     files.push({ jpeg: new Uint8Array(await blob.arrayBuffer()), width: canvas.width, height: canvas.height });
   }
   // Safari holds on to canvas memory until it is made small

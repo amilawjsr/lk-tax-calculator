@@ -326,6 +326,26 @@ for (const lang of ["si", "ta"])
     if ((await page.inputValue(".welcome input")) !== "250,000") fault("typing went nowhere");
     await context.close();
   }]);
+// The PDF is five full pages, with nothing past the bottom, whatever is put in
+const REPORTS = {
+  plain: { hash: pay(400000) },
+  small: { hash: pay(45000) },
+  huge: { hash: pay(9000000, "&fixed=900000&variable=700000") },
+  foreign: { hash: pay(900000).replace("employee", "foreign") },
+  busy: { hash: pay(650000, "&fixed=50000&interest=9000&rentMonthly=60000&local=300000&dividends=100000&gain=900000"), store: { costs: JSON.stringify(["lease", "house", "card", "school", "health", "food", "fuel", "phone", "family", "fun"].map((kind, i) => ({ id: `c${i}`, kind, name: "", value: 35000, vat: 0 }))) } },
+};
+for (const lang of ["en", "si", "ta"])
+  jobs.push([`report ${lang}`, async (name) => {
+    for (const [what, given] of Object.entries(REPORTS)) {
+      const { page, context, fault } = await open({ lang, size: DESK, ...given }, name);
+      await page.locator(".tab").nth(4).click();
+      await page.waitForSelector("a[download]", { timeout: 60000 }).catch(() => fault(`${what}: no report`));
+      const over = await page.locator(".report-pages li").evaluateAll((l) => l.map((k) => Number(k.dataset.over)));
+      if (over.length !== 5) fault(`${what}: ${over.length} pages`);
+      over.forEach((v, i) => v > 0 && fault(`${what}: page ${i + 1} runs ${v}px past the bottom`));
+      await context.close();
+    }
+  }]);
 jobs.push(["filing switches", async (name) => {
   const { page, context, fault } = await open({ hash: `${pay(400000)}&at=file` }, name);
   const before = await page.locator("h1").innerText();
