@@ -30,8 +30,8 @@ const faults = new Set();
 const { url, close } = await serve();
 const browser = await chromium.launch();
 
-async function open({ lang = "en", size = PHONE, hash = "", store = {}, counter = 12345, coached = true }, name) {
-  const context = await browser.newContext({ viewport: { width: size[0], height: size[1] }, reducedMotion: "reduce", hasTouch: size[0] < 900 });
+async function open({ lang = "en", size = PHONE, hash = "", store = {}, counter = 12345, coached = true, motion = "reduce" }, name) {
+  const context = await browser.newContext({ viewport: { width: size[0], height: size[1] }, reducedMotion: motion, hasTouch: size[0] < 900 });
   const fault = (text) => faults.add(`${name}: ${text}`);
   // Nothing outside is called from a test, and anything else that is asked for is a fault
   await context.route((u) => u.origin !== url, (route) => {
@@ -309,6 +309,23 @@ for (const lang of ["en", "si", "ta"])
       if (await page.evaluate(() => JSON.parse(localStorage.getItem("plans"))[0])) fault("the plan was not deleted");
       await context.close();
     }]);
+// On a slow line the words of a language come late. The first question waits for them, ready to type in
+for (const lang of ["si", "ta"])
+  jobs.push([`slow words ${lang}`, async (name) => {
+    const { page, context, fault } = await open({ lang, coached: false, motion: "no-preference" }, name);
+    await context.route("**/*.js", async (route) => {
+      const got = await route.fetch();
+      const words = (await got.text()).includes(lang === "si" ? "ඔබේ" : "உங்கள்");
+      if (words) await new Promise((r) => setTimeout(r, 900));
+      await route.fulfill({ response: got });
+    });
+    await page.reload();
+    await page.waitForSelector(".welcome");
+    await page.waitForTimeout(300);
+    await page.keyboard.type("250000");
+    if ((await page.inputValue(".welcome input")) !== "250,000") fault("typing went nowhere");
+    await context.close();
+  }]);
 jobs.push(["filing switches", async (name) => {
   const { page, context, fault } = await open({ hash: `${pay(400000)}&at=file` }, name);
   const before = await page.locator("h1").innerText();

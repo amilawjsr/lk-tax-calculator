@@ -750,7 +750,7 @@ export function App() {
             </button>
           </div>
         )}
-        {welcome && <Welcome d={d} onPay={(v) => setProfile((p) => withGross(p, v))} onDone={start} />}
+        {welcome && !waiting && <Welcome d={d} onPay={(v) => setProfile((p) => withGross(p, v))} onDone={start} />}
         {coach && (
           <Coach
             d={d}
