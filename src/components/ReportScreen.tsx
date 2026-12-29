@@ -69,8 +69,8 @@ export function ReportScreen({ input, onCosts, onClose }: { input: ReportInput; 
           )}
         </div>
         <ol className="report-pages">
-          {(report?.pages ?? (failed ? [] : r.pages.map((title) => ({ title, url: "" })))).map((p, i) => (
-            <li key={p.title} style={{ "--i": i } as React.CSSProperties}>
+          {(report?.pages ?? (failed ? [] : r.pages.map((title) => ({ title, url: "", over: 0 })))).map((p, i) => (
+            <li key={p.title} data-over={p.over} style={{ "--i": i } as React.CSSProperties}>
               {p.url ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={p.url} alt={`${i + 1}. ${p.title}`} width={794} height={1123} className="report-page" />

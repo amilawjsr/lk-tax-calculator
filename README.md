@@ -47,7 +47,7 @@ The cost of moving, visas and children's schooling there are not included. These
 
 Pay, costs and the plan are kept on the device and never sent anywhere.
 
-**PDF report** turns the same numbers and pictures into five A4 pages: the month, the tax, the next steps, the future and other countries. The pages show on screen first. The file is made on the device, in the language in use.
+**PDF report** turns the same numbers and pictures into five A4 pages: the month, the tax and whether to file a return, the next steps and gratuity, three futures at 5 to 20 years, and one other country with who taxes the pay there. A browser check fails if a page runs past its bottom. The pages show on screen first. The file is made on the device, in the language in use.
 
 **Help** explains the page that is open, and every word used, such as PPP, EPF or inflation, with your own numbers. It can be searched. A short guide shows the gestures on the first visit, and Help opens it again.
 

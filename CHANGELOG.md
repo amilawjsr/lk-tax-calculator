@@ -1,5 +1,9 @@
 # Changes
 
+## 1.4.1, 29 December 2026
+- The PDF report now has everything 1.4.0 added: do I file a return, gratuity, three futures at 5, 10, 15 and 20 years, and tax if you work abroad. It is still five pages
+- It keeps to one country from start to end, and lists the pay, savings and rules it was worked out from
+
 ## 1.4.0, 29 December 2026
 
 **New**
