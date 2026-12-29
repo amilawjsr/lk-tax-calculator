@@ -213,13 +213,16 @@ body {
 :lang(ta) .words .display {
   --size: 0.7;
 }
-/* Low, wide screens such as small laptops leave the long headlines of these two less height */
+/* Low, wide screens such as small laptops leave long headlines less height, most of all in Sinhala and Tamil */
 @media (orientation: landscape) and (min-width: 700px) and (min-height: 481px) and (max-height: 780px) {
+  :lang(en) .deck:not([data-home="true"]) .words .display {
+    --size: 0.86;
+  }
   :lang(si) .words .display {
     --size: 0.72;
   }
   :lang(ta) .words .display {
-    --size: 0.53;
+    --size: 0.5;
   }
 }
 
@@ -515,6 +518,16 @@ body {
 
 .words > :not(.controls) {
   overflow-wrap: break-word;
+}
+/* And less air between the parts */
+@media (orientation: landscape) and (min-width: 700px) and (min-height: 481px) and (max-height: 780px) {
+  .deck:not([data-home="true"]) .note {
+    margin-top: 0.7rem;
+    font-size: 1.05rem;
+  }
+  .deck:not([data-home="true"]) .words .controls {
+    margin-top: 0.9rem;
+  }
 }
 /* Short screens give the picture the room, and drop the small print */
 @media (max-height: 600px) {
