@@ -69,7 +69,7 @@ function Demo({ step, touch }: { step: Step; touch: boolean }) {
   );
 }
 
-/** Shows the ways to move around, one gesture at a time. Opens by itself on the first visit. */
+/** Shows the ways to move around, one gesture at a time. Opened from Help. */
 export function Coach({ d, onClose }: { d: Dict; onClose: () => void }) {
   const [at, setAt] = useState(0);
   const touch = useTouch();
@@ -115,10 +115,10 @@ export function Coach({ d, onClose }: { d: Dict; onClose: () => void }) {
 }
 
 /** A ghost finger that swipes across the picture the first time a view is opened. */
-export function Nudge({ text }: { text: string }) {
+export function Nudge({ text, still }: { text: string; still?: boolean }) {
   return (
     <div aria-hidden className="nudge">
-      <Finger className="finger-swipe" />
+      {!still && <Finger className="finger-swipe" />}
       <span>{text}</span>
     </div>
   );

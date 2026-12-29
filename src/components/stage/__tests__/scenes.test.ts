@@ -3,7 +3,8 @@ import { COST_IDS, COST_KINDS, type Cost } from "@/lib/costs";
 import { describe, expect, it } from "vitest";
 import { upcomingDates } from "@/lib/dates";
 import { DEFAULT_PROFILE, salaryOf, withGross } from "@/lib/profile";
-import { DICTS, type Lang } from "@/lib/i18n";
+import { DICTS } from "@/lib/i18n/all";
+import { type Lang } from "@/lib/i18n";
 import { glossary } from "../../Help";
 import { detailOf } from "../../details";
 import { DEFAULT_TUNING, buildStage, settled, stageIds } from "../../stages";
@@ -73,7 +74,7 @@ describe("dates", () => {
 describe("three languages", () => {
   const script: Record<Lang, RegExp> = { en: /[A-Za-z]/, si: /[\u0D80-\u0DFF]/, ta: /[\u0B80-\u0BFF]/ };
   // Names and units that stay in Latin letters everywhere
-  const shared = new RegExp(`EPF|ETF|APIT|PPP|API|PDF|PNG|JPG|WebP|Gemini|AI|LKR|${known.map((k) => WORLD.places[k].currency).join("|")}|MB|KB|T10|[kM]\\b`, "g");
+  const shared = new RegExp(`EPF|ETF|APIT|PPP|API|PDF|PNG|JPG|WebP|Gemini|AI|LKR|${known.map((k) => WORLD.places[k].currency).join("|")}|MB|KB|T10|TIN|[kM]\\b`, "g");
   const today = new Date(2026, 11, 27);
 
   for (const lang of Object.keys(DICTS) as Lang[]) {

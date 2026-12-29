@@ -1,7 +1,10 @@
+import { whoTaxes } from "@/lib/border";
+import { mustFile } from "@/lib/filing";
+import { gratuity } from "@/lib/leaving";
 import { formatNumber as n, formatShortPercent as pct } from "@/lib/formatters";
 import { upcomingDates } from "@/lib/dates";
 import { LOANS } from "@/lib/costs";
-import { comparePaths, HORIZONS, liveAbroad, PRICED, projectPlan, realOf, standStill, startAbroad, whereItWent, type Life } from "@/lib/future";
+import { comparePaths, HORIZONS, liveAbroad, PRICED, projectPlan, realOf, standStill, strayed, startAbroad, whereItWent, type Life } from "@/lib/future";
 import { CITIZENS_ONLY, hasOwnFund, livesHere, PENSION_YEARS, standing, type ChoiceId } from "@/lib/moving";
 import type { Dict } from "@/lib/i18n";
 import { findMoves, isRaise, raiseImpact, type MoveId } from "@/lib/moves";
@@ -281,7 +284,46 @@ export function detailOf(topic: string, stage: StageId, p: Profile, b: SalaryBre
       return {
         title: d.pot.years(year), kind: "epf", figure: rough(q.pot, d), text: l.potText(rough(q.pot / Math.pow(1 + t.longPrices, year), d)),
         sections: [{ title: l.madeOf, rows: [{ ...row("epf", q.paidIn, d.pot.paid), show: rough(q.paidIn, d) }, { ...row("keep", q.pot - q.paidIn, d.pot.interest), show: rough(q.pot - q.paidIn, d) }] }],
-        links: [{ to: "contract" }, { to: "still" }, { to: "raise" }],
+        links: [{ to: "leave" }, { to: "contract" }, { to: "still" }],
+      };
+    }
+
+    case "gratuity": {
+      const v = d.leaving;
+      const g = gratuity(p, Number(id));
+      if (!g.years) return null;
+      return {
+        title: v.years(g.years), kind: g.due ? "keep" : "other", figure: rough(g.due ? g.kept : 0, d), text: g.due ? v.sum(n(g.base), g.years) : v.early,
+        sections: [
+          { title: l.madeOf, rows: rows(row("keep", g.kept, v.kept), row("tax", g.tax, w.tax)) },
+          { title: v.also, note: v.alsoText, rows: [] },
+          { title: v.who, note: v.whoText, rows: [] },
+          { title: v.taxed, note: v.taxedText, rows: [] },
+        ],
+        links: [{ to: "pot" }, { to: "border" }, { to: "choose" }],
+      };
+    }
+
+    case "takes": {
+      const v = d.border;
+      const there = offerPlace(t);
+      const o = whoTaxes(t.moving, there, offerOf(p, t), p);
+      const tax = id === "LK" ? o.here : o.there;
+      const part = (kind: DotKind, x: number, text: string, to?: string): DetailRow => ({ kind, size: x, text, show: v.of100(tenth(x)), t: to === topic ? undefined : to });
+      return {
+        title: v.takes(d.place[id as PlaceId]), flag: id as PlaceId, figure: tax < 0.05 ? "0" : tenth(tax), unit: d.word.tax, text: v.when[t.moving],
+        sections: [{ title: l.goes, rows: [part("tax", o.here, d.place.LK, "takes:LK"), part("tax", o.there, d.place[there], `takes:${there}`), part("keep", o.left, w.notTax)] }],
+        links: [{ to: "choose" }, { to: "need" }, { to: "leave" }],
+      };
+    }
+
+    case "filing": {
+      const v = d.filing;
+      const { answer, why } = mustFile(p, t.facts);
+      return {
+        title: d.asks.file, kind: answer === "no" ? "keep" : "tax", figure: d.date(30, d.months[10]), unit: d.dates.return, text: answer === "yes" ? v.because(why.map((f) => v.facts[f][0])) : v.note[answer],
+        sections: [v.papers, v.anyway].map(([title, note]) => ({ title, note, rows: [] })),
+        links: [{ to: "dates" }, { to: "year" }],
       };
     }
 
@@ -384,7 +426,7 @@ export function detailOf(topic: string, stage: StageId, p: Profile, b: SalaryBre
 
     case "plan": {
       const v = d.plan;
-      const list = projectPlan(p, costsOf(t, b.netMonthly), t.plan, aheadOf(t));
+      const list = projectPlan(p, costsOf(t, b.netMonthly), t.plan, strayed(aheadOf(t), t.outlook));
       const y = list[Number(id)];
       if (!y) return null;
       const real = realOf(y);
@@ -828,7 +870,7 @@ export function detailOf(topic: string, stage: StageId, p: Profile, b: SalaryBre
       return {
         title: k.text, kind: k === list[0] ? "tax" : "keep", figure: k.when, unit: k.days ? l.inDays(k.days) : undefined, text: l.date[k.id],
         sections: [{ title: d.stage.dates, rows: list.filter((x) => x !== k).map((x) => ({ kind: "other" as DotKind, text: x.text, show: x.when, t: `date:${x.id}` })) }],
-        links: [{ to: "year" }, { to: "moves" }],
+        links: [{ to: "file" }, { to: "year" }, { to: "moves" }],
       };
     }
   }

@@ -30,6 +30,20 @@ export interface Ahead {
   epfReturn: number;
 }
 
+export const OUTLOOKS = ["bad", "mid", "good"] as const;
+export type Outlook = (typeof OUTLOOKS)[number];
+/** How far a bad and a good run stray from what is expected, in points a year for the whole time. A choice of ours, not a forecast */
+const STRAY: Record<Outlook, Ahead> = {
+  bad: { raise: -0.03, inflation: 0.03, epfReturn: -0.01 },
+  mid: { raise: 0, inflation: 0, epfReturn: 0 },
+  good: { raise: 0.02, inflation: -0.02, epfReturn: 0.01 },
+};
+export const strayed = (a: Ahead, o: Outlook): Ahead => ({
+  raise: Math.max(0, a.raise + STRAY[o].raise),
+  inflation: Math.max(0, a.inflation + STRAY[o].inflation),
+  epfReturn: a.epfReturn + STRAY[o].epfReturn,
+});
+
 /** The yearly interest in the pay details and the money in the bank are one thing, so whichever was typed last counts. */
 export const savedOf = (p: Profile, plan: Plan) =>
   Math.round(plan.saved * plan.rate) === Math.round(p.extras.interest) ? plan.saved : plan.rate > 0 ? Math.round(p.extras.interest / plan.rate) : plan.saved;

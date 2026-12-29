@@ -11,11 +11,12 @@ const { chromium } = require("playwright");
 const AXE = require.resolve("axe-core/axe.min.js");
 const ONLY = process.env.ONLY;
 
-const PHONE = [390, 844], SMALL = [320, 568], BARS = [390, 664], SIDE = [740, 360], TABLET = [820, 1180], DESK = [1440, 900];
+const PHONE = [390, 844], SMALL = [320, 568], BARS = [390, 664], SIDE = [740, 360], TABLET = [820, 1180], DESK = [1440, 900], LAPTOP = [1280, 720];
 const pay = (basic, more = "") => `mode=employee&year=2025&basic=${basic}${more}`;
 const walks = [
   ...["en", "si", "ta"].flatMap((lang) => [SMALL, PHONE, DESK].map((size) => ({ lang, size, hash: pay(400000) }))),
   ...["en", "si", "ta"].map((lang) => ({ lang, size: BARS, hash: pay(250000) })),
+  ...["en", "si", "ta"].map((lang) => ({ lang, size: LAPTOP, hash: pay(250000) })),
   { lang: "ta", size: SIDE, hash: pay(400000) },
   { lang: "si", size: TABLET, hash: pay(400000) },
   { lang: "en", size: SMALL, hash: pay(1) },
@@ -41,7 +42,7 @@ async function open({ lang = "en", size = PHONE, hash = "", store = {}, counter 
     if (sessionStorage.getItem("set")) return;
     sessionStorage.setItem("set", "1");
     for (const [k, v] of Object.entries(kept)) localStorage.setItem(k, v);
-  }, { lang, ...(coached && { coached: "1", swiped: "1" }), ...store });
+  }, { lang, ...(coached && { coached: "1", swiped: "1", rated: "1" }), ...store });
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   page.on("pageerror", (e) => fault(`error: ${e.message}`));
@@ -211,10 +212,10 @@ jobs.push(["counter down", async (name) => {
 jobs.push(["erase", async (name) => {
   const { page, context, fault } = await open({ store: { pay: pay(777000), costs: "[]" }, size: DESK }, name);
   await page.locator(".imprint").click();
-  const erase = page.locator(".about button");
+  const erase = page.locator(".about button").first();
   await erase.click();
   await Promise.all([page.waitForNavigation(), erase.click()]);
-  await page.waitForSelector(".coach");
+  await page.waitForSelector(".welcome");
   const pays = await page.evaluate(() => localStorage.getItem("pay"));
   if (pays?.includes("777000")) fault("pay was still there");
   await context.close();
@@ -242,6 +243,100 @@ jobs.push(["no such page", async (name) => {
   await page.goto(`${url}/nothing/here`);
   await page.locator("a.pill").click();
   await page.waitForSelector(".dock").catch(() => fault("no way back to the map"));
+  await context.close();
+}]);
+
+// The first visit: pay, then what you came for. Then undo, two saved plans, and the one question
+for (const lang of ["en", "si", "ta"])
+  for (const size of [SMALL, SIDE, DESK])
+    jobs.push([`first visit ${lang} ${size.join("x")}`, async (name) => {
+      const { page, context, fault } = await open({ lang, size, coached: false }, name);
+      const fits = async (what, where) => {
+        await settle(page);
+        const out = await page.evaluate((w) => { const b = document.querySelector(w).getBoundingClientRect(); return document.querySelector(w).scrollWidth > document.querySelector(w).clientWidth + 1 || b.left < -1 || b.right > innerWidth + 1 || b.top < -1 || b.bottom > innerHeight + 1; }, where);
+        if (out) fault(`${what} does not fit the screen`);
+        await axe(page, (f) => fault(`${what}: ${f}`));
+      };
+      await page.waitForSelector(".welcome");
+      await page.waitForTimeout(700);
+      await fits("the first question", ".welcome");
+      await page.keyboard.type("250000");
+      await page.keyboard.press("Enter");
+      await page.waitForSelector(".goal");
+      await page.waitForTimeout(700);
+      await fits("the second question", ".welcome");
+      await page.locator(".goal").nth(size === DESK ? 0 : 1).click();
+      await page.waitForSelector(".welcome", { state: "detached" });
+      if ((await page.inputValue("#dock-earn")) !== "250,000") fault("the pay was not taken");
+      if ((await page.locator('.deck[data-home="true"]').count()) !== (size === DESK ? 1 : 0)) fault("the goal led to the wrong page");
+      await page.waitForTimeout(1000);
+      await page.locator("#dock-earn").fill("300000");
+      await page.locator("#dock-earn").blur();
+      await page.locator(".zoom button").first().click();
+      if ((await page.inputValue("#dock-earn")) !== "250,000") fault("undo did not bring the pay back");
+      await page.reload();
+      await page.waitForSelector(".dock");
+      await settle(page);
+      if (await page.locator(".welcome").count()) fault("asked again on the second visit");
+      for (let i = 0; i < 9; i++) await page.keyboard.press("ArrowRight").then(() => settle(page));
+      await page.locator(".rate-ask").waitFor();
+      await page.waitForTimeout(700);
+      await fits("the question", ".rate-ask");
+      await page.locator(".rate-ask .ghost-pill").nth(1).click();
+      await fits("the reasons", ".rate-ask");
+      await page.locator(".rate-ask .ghost-pill").nth(1).click();
+      await page.locator(".rate-ask").waitFor({ state: "detached" });
+      if ((await page.evaluate(() => localStorage.getItem("rated"))) !== "1") fault("the answer was not remembered");
+      await context.close();
+    }]);
+for (const lang of ["en", "si", "ta"])
+  for (const size of [SMALL, DESK])
+    jobs.push([`two plans ${lang} ${size.join("x")}`, async (name) => {
+      const { page, context, fault } = await open({ lang, size, hash: "", store: { pay: pay(300000) } }, name);
+      await page.locator(".plan-pill").click();
+      await page.locator(".plan-ahead .ghost-pill").click();
+      await page.locator(".plan-slots .pill").first().click();
+      await page.locator(".plan-slots input").first().fill("Now job");
+      await page.locator(".plan-slots li").nth(1).locator("button").first().click();
+      await settle(page);
+      const wide = await page.evaluate(() => { const d = document.querySelector("dialog[open]"); return d.scrollWidth - d.clientWidth; });
+      if (wide > 1) fault(`scrolls ${wide}px sideways`);
+      await axe(page, fault);
+      if ((await page.locator(".plan-rows li").count()) !== 12) fault("does not show three plans side by side");
+      const kept = await page.evaluate(() => JSON.parse(localStorage.getItem("plans")));
+      if (kept[0].name !== "Now job" || !kept[1].pay.includes("300000")) fault("the plans were not kept");
+      await page.locator(".plan-slots .icon").first().click();
+      if (await page.evaluate(() => JSON.parse(localStorage.getItem("plans"))[0])) fault("the plan was not deleted");
+      await context.close();
+    }]);
+jobs.push(["filing switches", async (name) => {
+  const { page, context, fault } = await open({ hash: `${pay(400000)}&at=file` }, name);
+  const before = await page.locator("h1").innerText();
+  await page.locator(".board button").first().click();
+  await settle(page);
+  if ((await page.locator("h1").innerText()) === before) fault("a tap did not change the answer");
+  await context.close();
+}]);
+jobs.push(["a followed link asks nothing", async (name) => {
+  const { page, context, fault } = await open({ hash: pay(123000), coached: false }, name);
+  await settle(page);
+  if (await page.locator(".welcome").count()) fault("was asked for pay");
+  await context.close();
+}]);
+jobs.push(["without the internet", async (name) => {
+  const { page, context, fault } = await open({ lang: "ta", size: DESK, store: { pay: pay(345000) } }, name);
+  page.removeAllListeners("console");
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.register("/sw.js");
+    await navigator.serviceWorker.ready;
+    if (!navigator.serviceWorker.controller) await new Promise((r) => navigator.serviceWorker.addEventListener("controllerchange", r, { once: true }));
+  });
+  await context.setOffline(true);
+  await page.reload();
+  await page.waitForSelector(".dock").catch(() => fault("did not open"));
+  await page.waitForFunction(() => document.querySelector("#dock-earn")?.value === "345,000", null, { timeout: 5000 }).catch(() => fault("lost the pay"));
+  await page.locator(".tab").nth(2).click();
+  await page.waitForSelector("dialog[open] input").catch(() => fault("a screen did not open"));
   await context.close();
 }]);
 

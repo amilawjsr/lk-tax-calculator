@@ -41,3 +41,13 @@ export const visitors = () =>
     if (first) keep("visitor", String(total));
     return { total, you: mine ?? (first ? total : null) };
   })());
+
+/** Why someone said no */
+export const WHYS = ["wrong", "hard", "missing", "broken"] as const;
+export type Vote = "useful-yes" | "useful-no" | `useful-${(typeof WHYS)[number]}`;
+/** Adds one to a public tally. Nothing else is sent, and nothing is said when it fails. */
+export function vote(what: Vote) {
+  keep("rated", "1");
+  if (window.location.hostname !== new URL(SITE_URL).hostname || navigator.webdriver) return;
+  fetch(`${COUNTER}/hit/lk-tax-calculator/${what}`, { credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store", keepalive: true }).catch(() => {});
+}

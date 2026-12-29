@@ -1,8 +1,9 @@
 "use client";
 
 import { keep } from "@/lib/device";
+import { visitors, type Visitors } from "@/lib/visitors";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { DICTS, type Lang } from "@/lib/i18n";
+import { dictOf, ENGLISH, LANGUAGES, loadDict, type Lang } from "@/lib/i18n";
 
 /** Eases a number towards its target. The first value is shown as is. */
 export function useTween(target: number, ms = 700): number {
@@ -93,22 +94,36 @@ export function useTheme() {
   return { theme, setTheme };
 }
 
+const wantedLang = () => LANGUAGES.find((l) => l.id === document.documentElement.lang)?.id ?? "en";
+const loads = new Set<() => void>();
+let failed = false;
 /** The language lives on <html lang>, where the font rules and screen readers need it anyway. */
 export function useLang() {
-  const lang = useSyncExternalStore(
-    (notify) => {
-      const watcher = new MutationObserver(notify);
-      watcher.observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
-      return () => watcher.disconnect();
-    },
-    () => (document.documentElement.lang in DICTS ? (document.documentElement.lang as Lang) : "en"),
-    (): Lang => "en"
-  );
-  const setLang = useCallback((id: Lang) => {
-    document.documentElement.lang = id;
-    keep("lang", id);
+  const subscribe = useCallback((notify: () => void) => {
+    loads.add(notify);
+    const tell = () => loads.forEach((k) => k());
+    // Without the internet a language that was never opened cannot come, so English stays
+    const fetchIt = () => {
+      if (!dictOf(wantedLang())) loadDict(wantedLang()).then(tell, () => { failed = true; tell(); });
+    };
+    const watcher = new MutationObserver(() => { fetchIt(); notify(); });
+    watcher.observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
+    fetchIt();
+    return () => {
+      loads.delete(notify);
+      watcher.disconnect();
+    };
   }, []);
-  return { lang, setLang, d: DICTS[lang] };
+  const lang = useSyncExternalStore(subscribe, () => (dictOf(wantedLang()) ? wantedLang() : "en"), (): Lang => "en");
+  const waiting = useSyncExternalStore(subscribe, () => !failed && !dictOf(wantedLang()), () => false);
+  const setLang = useCallback((id: Lang) => {
+    // The page changes once the words are here
+    loadDict(id).then(() => {
+      document.documentElement.lang = id;
+      keep("lang", id);
+    }, () => {});
+  }, []);
+  return { lang, setLang, waiting, d: dictOf(lang) ?? ENGLISH };
 }
 
 /** Climbs from zero once `wait` seconds have passed, then follows later changes at once. */
@@ -126,3 +141,26 @@ export function useCount(target: number, wait: number, time: number): number {
   }, [wait, time]);
   return target * progress;
 }
+
+export function useVisitors() {
+  const [v, setV] = useState<Visitors | null>(null);
+  useEffect(() => {
+    let gone = false;
+    visitors().then((got) => !gone && setV(got));
+    return () => {
+      gone = true;
+    };
+  }, []);
+  return v;
+}
+
+const onNet = (tell: () => void) => {
+  window.addEventListener("online", tell);
+  window.addEventListener("offline", tell);
+  return () => {
+    window.removeEventListener("online", tell);
+    window.removeEventListener("offline", tell);
+  };
+};
+/** The internet is gone. The site keeps working from its own copy */
+export const useOffline = () => useSyncExternalStore(onNet, () => !navigator.onLine, () => false);

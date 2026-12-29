@@ -1,26 +1,18 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { CircleCheck, ExternalLink, Trash2 } from "lucide-react";
 import type { Dict } from "@/lib/i18n";
 import { formatNumber } from "@/lib/formatters";
 import { eraseAll, startAgain } from "@/lib/device";
 import { BUILT_ON, REPO, VERSION } from "@/lib/site";
-import { visitors, type Visitors } from "@/lib/visitors";
+import type { Visitors } from "@/lib/visitors";
 import { WORLD } from "@/lib/world";
+import { CHECKED, RULE_IDS, RULES, SOURCES as LAWS, type RuleId } from "@/lib/rules";
+import { formatShortPercent as pct } from "@/lib/formatters";
+import { useVisitors } from "./hooks";
 import { Screen } from "./Place";
-
-export function useVisitors() {
-  const [v, setV] = useState<Visitors | null>(null);
-  useEffect(() => {
-    let gone = false;
-    visitors().then((got) => !gone && setV(got));
-    return () => {
-      gone = true;
-    };
-  }, []);
-  return v;
-}
+import { Rate } from "./Rate";
 
 const MOST = 700;
 /** Every visitor as a dot, laid out like the seeds of a sunflower. One dot stands for more people as the number grows. */
@@ -64,6 +56,10 @@ const SOURCES = {
   wages: "https://ilostat.ilo.org/topics/wages/",
   rates: "https://www.exchangerate-api.com/",
 } as const;
+
+/** Rules counted in rupees, years or months. The rest are shares */
+const PLAIN: RuleId[] = ["relief", "solar", "charity", "smallInterest", "retireStep", "gratuityYears", "gratuityMonths"];
+const figure = (id: RuleId, v: number) => (PLAIN.includes(id) ? (v < 1 ? String(v) : formatNumber(v)) : pct(v));
 
 /** Who counts, what is kept, where the figures come from and what they are good for. */
 export function About({ d, onClose }: { d: Dict; onClose: () => void }) {
@@ -128,13 +124,34 @@ export function About({ d, onClose }: { d: Dict; onClose: () => void }) {
         <section>
           <h3>{a.checked}</h3>
           <p>{a.checkedText}</p>
+          <details className="mt-3">
+            <summary>{d.law.title}</summary>
+            <p className="mt-2 text-soft">{d.law.checked(day(CHECKED))}</p>
+            <ul className="law-list mt-2">
+              {RULE_IDS.flatMap((id) =>
+                RULES[id].map((r) => (
+                  <li key={`${id}${r.from}${r.value}`}>
+                    <span>
+                      {d.law.names[id]}
+                      <span className="block text-[0.95rem] text-soft">
+                        {[r.from && d.law.from(day(r.from)), r.to && d.law.to(day(r.to)), r.plan && d.law.plan].filter(Boolean).join(", ")}{" "}
+                        <a href={LAWS[r.source].url} target="_blank" rel="noopener noreferrer" className="block underline underline-offset-4" lang="en">{LAWS[r.source].name}</a>
+                      </span>
+                    </span>
+                    <b className="whitespace-nowrap">{figure(id, r.value)}</b>
+                  </li>
+                ))
+              )}
+            </ul>
+          </details>
         </section>
         <section>
           <h3>{a.terms}</h3>
           <p>{a.termsText}</p>
         </section>
         <section>
-          <h3>{a.wrong}</h3>
+          <Rate d={d} />
+          <h3 className="mt-6">{a.wrong}</h3>
           <p>{a.wrongText}</p>
           <div className="mt-3 flex flex-wrap gap-3">
             <a href={`${REPO}/issues/new`} target="_blank" rel="noopener noreferrer" className="ghost-pill">

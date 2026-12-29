@@ -1,16 +1,18 @@
+import { CHECKED, dayInSriLanka, rule, ruleOn, RULES } from "./rules";
+
 /**
  * Taxes met after payday: on shopping and on things brought in from abroad.
  * Rates and the order of the sums follow the National Imports Tariff Guide 2026
  * of Sri Lanka Customs, as updated on 3 November 2026, for new goods at the general rate.
  */
-export const VAT = 0.18;
+export const VAT = rule("vat");
 /** The part of a price with VAT in it that is VAT. */
 export const insidePrice = (rate: number) => rate / (1 + rate);
 /** VAT inside a month's spending, when only `share` of it carries VAT. */
 export const vatIn = (spent: number, share: number, rate = VAT) => spent * share * insidePrice(rate);
 
 /** Social security contribution levy, charged on the same base as VAT when goods arrive */
-const SSCL = 0.025;
+const SSCL = rule("levy");
 
 type Charge = {
   /** Share of the value */
@@ -25,8 +27,8 @@ interface Rules {
   port?: number;
   cess?: Charge;
   excise?: Charge;
-  /** Extra charge on the duty itself */
-  surcharge?: number;
+  /** Pays the extra charge on the duty itself */
+  surcharge?: boolean;
   /** Charged on value above a limit */
   luxury?: { over: number; rate: number };
 }
@@ -44,11 +46,12 @@ interface Item {
   rules: (size: number) => Rules;
 }
 
-/** The last day of the extra charge on vehicle duty, Gazette 2501/88. The government has told the IMF it will end then. */
-export const SURCHARGE_ENDS = "2026-12-31";
-const surchargeOver = (today: Date | null) => today !== null && today > new Date(`${SURCHARGE_ENDS}T23:59:59+05:30`);
+/** The extra charge on vehicle duty, and nothing once the day it was to end has passed */
+const surchargeOn = (today: Date | null) => ruleOn("carSurcharge", today ? dayInSriLanka(today) : CHECKED)?.value ?? 0;
+/** Its last day, for the words beside the picture */
+export const SURCHARGE_ENDS = RULES.carSurcharge.at(-1)!.to ?? null;
 
-const CAR = { duty: { rate: 0.3 }, surcharge: 0.5 };
+const CAR = { duty: { rate: 0.3 }, surcharge: true };
 
 export const ITEMS: Record<ItemId, Item> = {
   phone: { code: "8517.13.90", price: 150_000, rules: () => ({ port: 0.05 }) },
@@ -94,7 +97,7 @@ const charge = (c: Charge | undefined, base: number) => (c ? Math.max((c.rate ??
 export function landed(id: ItemId, price: number, size: number, today: Date | null = null): Landed {
   const r = ITEMS[id].rules(size);
   const duty = charge(r.duty, price);
-  const surcharge = surchargeOver(today) ? 0 : duty * (r.surcharge ?? 0);
+  const surcharge = r.surcharge ? duty * surchargeOn(today) : 0;
   const port = price * (r.port ?? 0);
   const cess = charge(r.cess, price);
   const excise = charge(r.excise, price * 1.15 + duty + cess + port);
