@@ -5,7 +5,9 @@ import { FileText, ChevronDown, Heart, Plus, TrendingUp, X } from "lucide-react"
 import { formatNumber, formatShortPercent as pct } from "@/lib/formatters";
 import type { Dict } from "@/lib/i18n";
 import type { Profile } from "@/lib/profile";
-import { HORIZONS } from "@/lib/future";
+import { MOVES } from "@/lib/border";
+import { HORIZONS, OUTLOOKS } from "@/lib/future";
+import { MOST_YEARS } from "@/lib/leaving";
 import { ITEM_IDS, ITEMS } from "@/lib/spending";
 import { SUPPORT_LINK } from "@/lib/support";
 import { country, MEASURES, taxedMembers, WORK } from "@/lib/world";
@@ -13,7 +15,7 @@ import { GroupPicker, PlacePicker, StatePicker } from "./Place";
 import { workOf, offerOf, offerPlace, placeOn, priceOf, rival, SIDES, sizeOf, taxGroup, taxGroups, type SideId, type StageId, type StageView, type Tuning } from "./stages";
 import { Choice, MoneyInput, Slider } from "./ui";
 
-const SLIDERS = ["inflation", "longPrices", "raise", "living", "hike", "itemSize"];
+const SLIDERS = ["inflation", "longPrices", "raise", "living", "hike", "itemSize", "worked"];
 /** From half of the usual pay to three times it */
 const LEVELS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
 
@@ -64,7 +66,7 @@ export function Controls({ d, id, list, tuning: t, profile, net, onTune, onProfi
         )}
       </>
     ),
-    place: () => <PlacePicker d={d} home={id === "prices"} taxedOnly={id === "choose"} pricedOnly={id === "ppp" || id === "need"} value={placeOn(id, t)} onChange={(place) => onTune({ place, offer: null })} />,
+    place: () => <PlacePicker d={d} home={id === "prices"} taxedOnly={id === "choose" || id === "border"} pricedOnly={id === "ppp" || id === "need"} value={placeOn(id, t)} onChange={(place) => onTune({ place, offer: null })} />,
     offer: () => <Money label={d.world.offer} unit={country(offerPlace(t)).currency} value={offerOf(profile, t)} onChange={(offer) => onTune({ offer: offer || null, place: offerPlace(t) })} />,
     bill: () => <Money label={d.shop.bill} unit="LKR" value={t.bill} onChange={(bill) => onTune({ bill })} />,
     item: () => <Pick label={d.imports.item} value={t.item} onChange={(item) => onTune({ item, itemPrice: null, itemSize: null })} options={ITEM_IDS.map((k) => ({ id: k, text: d.imports.items[k] }))} />,
@@ -92,6 +94,9 @@ export function Controls({ d, id, list, tuning: t, profile, net, onTune, onProfi
         <FileText className="h-5 w-5" strokeWidth={1.75} /> {d.report.pill}
       </button>
     ),
+    outlook: () => <Choice label={d.range.label} value={t.outlook} onChange={(outlook) => onTune({ outlook })} options={OUTLOOKS.map((o) => ({ id: o, text: d.range[o] }))} />,
+    worked: () => <Slider label={d.leaving.worked} min={0} max={MOST_YEARS} step={1} value={t.worked} display={String(t.worked)} onChange={(worked) => onTune({ worked })} />,
+    moving: () => <Pick label={d.border.kind} value={t.moving} onChange={(moving) => onTune({ moving })} options={MOVES.map((k) => ({ id: k, text: d.border.kinds[k] }))} />,
     extras: () => (
       <button type="button" className="pill" onClick={onExtras}>
         <Plus className="h-5 w-5" strokeWidth={1.75} /> {d.ui.addIncome}

@@ -353,11 +353,13 @@ async function pensions(world) {
 }
 
 const world = JSON.parse(readFileSync(FILE, "utf8"));
+const faults = [];
 for (const step of [rates, outlook, months, wages, earnings, living, interest, work, lowest, safety, pensions]) {
   try {
     await step(world);
     console.log(`${step.name}: updated`);
   } catch (e) {
+    faults.push({ step: step.name, why: String(e.message).slice(0, 300) });
     console.warn(`${step.name}: kept the last figures (${e.message})`);
   }
 }
@@ -365,3 +367,5 @@ for (const step of [rates, outlook, months, wages, earnings, living, interest, w
 const { countries, ...rest } = world;
 const lines = Object.keys(countries).sort().map((id) => `  "${id}": ${JSON.stringify(countries[id])}`);
 writeFileSync(FILE, `${JSON.stringify(rest, null, 1).slice(0, -2)},\n "countries": {\n${lines.join(",\n")}\n }\n}\n`);
+// Read by scripts/alert.mjs, which tells the owner
+if (process.env.FAULTS) writeFileSync(process.env.FAULTS, JSON.stringify(faults));

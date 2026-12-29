@@ -1,29 +1,27 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, ArrowRightLeft, FileText, CircleHelp, Lightbulb, Map as MapIcon, Minus, Play, Plus, Search, SlidersHorizontal, TrendingUp, X } from "lucide-react";
-import { DEFAULT_PROFILE, grossForNet, grossOf, salaryOf, withGross, type Profile } from "@/lib/profile";
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, ArrowRight, ArrowRightLeft, FileText, CircleHelp, Lightbulb, Map as MapIcon, Minus, Play, Plus, Search, SlidersHorizontal, TrendingUp, Undo2, X } from "lucide-react";
+import { grossForNet, grossOf, salaryOf, withGross } from "@/lib/profile";
 import { decodeProfile, encodeProfile } from "@/lib/share";
 import { chooseUsState, taxed, type PlaceId } from "@/lib/world";
 import { pickCost, readCosts, sumCosts, type Cost, type CostKind } from "@/lib/costs";
 import { readPlan } from "@/lib/future";
 import { keep, kept } from "@/lib/device";
 import { formatNumber } from "@/lib/formatters";
-import { About, useVisitors } from "./About";
+import { BASE_PATH } from "@/lib/site";
+import { Board } from "./Board";
 import { AddCosts } from "./Costs";
 import { Coach, Nudge } from "./Coach";
 import { Controls } from "./Controls";
 import { DetailCard } from "./DetailCard";
 import { detailOf, type Detail } from "./details";
-import { DetailsSheet, type DetailsTab } from "./DetailsSheet";
-import { Find } from "./Find";
-import { Help } from "./Help";
-import { useLang, useRect, useToday } from "./hooks";
+import type { DetailsTab } from "./DetailsSheet";
+import { useLang, useOffline, useRect, useToday, useVisitors } from "./hooks";
 import { Label, Tip } from "./Labels";
 import { Logo } from "./Logo";
 import { Steps } from "./Steps";
-import { PlanScreen } from "./PlanScreen";
-import { ReportScreen } from "./ReportScreen";
+import { Rate } from "./Rate";
 import { StreamEditor, StreamLabel, tellOf } from "./Money";
 import { Flag, PlaceList, Screen } from "./Place";
 import { DotField, LENS_TIME, START_SIZE, type Move, type Stagehand } from "./stage/DotField";
@@ -31,6 +29,17 @@ import { topicAt, type Tile } from "./stage/scenes";
 import { buildStage, costName, costsOf, DEFAULT_TUNING, rival, roomOf, ROOM_IDS, ROOMS, roundTo3, settled, stageIds, STORY, type RoomId, type StageId, type Tuning } from "./stages";
 import { Tools } from "./Tools";
 import { MoneyInput, Rich, SalarySlider, Swatch } from "./ui";
+import { useWork } from "./undo";
+import { Welcome, type Goal } from "./Welcome";
+
+// Whole screens load when they are first opened, so the first page stays light
+const About = lazy(() => import("./About").then((m) => ({ default: m.About })));
+const DetailsSheet = lazy(() => import("./DetailsSheet").then((m) => ({ default: m.DetailsSheet })));
+const Find = lazy(() => import("./Find").then((m) => ({ default: m.Find })));
+const Help = lazy(() => import("./Help").then((m) => ({ default: m.Help })));
+const Plans = lazy(() => import("./Plans").then((m) => ({ default: m.Plans })));
+const PlanScreen = lazy(() => import("./PlanScreen").then((m) => ({ default: m.PlanScreen })));
+const ReportScreen = lazy(() => import("./ReportScreen").then((m) => ({ default: m.ReportScreen })));
 
 /** Taps on these do their own job instead of opening a part of the picture. */
 const OWN_TAP = "button, a, input, label, select, dialog, [data-hold]";
@@ -38,6 +47,8 @@ const OWN_TAP = "button, a, input, label, select, dialog, [data-hold]";
 const CLOSEST = 5;
 /** On the river, coming this close opens the stream you are looking at */
 const ENTER = 1.7;
+/** Pages opened before we ask whether this is useful */
+const ENOUGH = 8;
 
 /** Where you are: a view, and the cards opened on it. `n` counts the steps taken, for Back and Forward. */
 interface Spot {
@@ -49,19 +60,24 @@ interface Spot {
 const START: Spot = { id: "home", trail: [], n: 0, move: { way: "in", x: 0, y: 0 } };
 
 export function App() {
-  const [profile, setProfile] = useState<Profile>(DEFAULT_PROFILE);
-  const [choices, setTuning] = useState<Tuning>(DEFAULT_TUNING);
+  const { profile, choices, before, setProfile, setTuning, load, undo } = useWork();
   const [spot, setSpot] = useState<Spot>(START);
   /** The furthest step, so Forward knows whether there is one */
   const [top, setTop] = useState(0);
   const [sheet, setSheet] = useState<DetailsTab | null>(null);
-  const [screen, setScreen] = useState<"find" | "compare" | "plan" | "report" | "about" | "help" | null>(null);
+  const [screen, setScreen] = useState<"find" | "compare" | "plan" | "report" | "about" | "help" | "plans" | null>(null);
   const [tip, setTip] = useState<{ topic: string; x: number; y: number } | null>(null);
   /** Which step of the guided look is showing */
   const [tour, setTour] = useState<number | null>(null);
   /** Costs are being picked, with the river behind */
   const [adding, setAdding] = useState(false);
   const [coach, setCoach] = useState(false);
+  const [welcome, setWelcome] = useState(false);
+  /** Says what a tap does, until the first one */
+  const [hintTap, setHintTap] = useState(false);
+  /** The one question we ask: still to come, on show, or done with */
+  const [rate, setRate] = useState<"later" | "now" | "done">("later");
+  const offline = useOffline();
   const [nudge, setNudge] = useState(false);
   /** What was kept on this device has been read, so it is safe to write */
   const [loaded, setLoaded] = useState(false);
@@ -73,7 +89,7 @@ export function App() {
   const hand = useRef<Stagehand>(null);
   const today = useToday();
   const crowd = useVisitors();
-  const { lang, setLang, d } = useLang();
+  const { lang, setLang, waiting, d } = useLang();
 
   const salary = useMemo(() => salaryOf(profile), [profile]);
   const tuning = useMemo(() => settled(choices, salary.netMonthly), [choices, salary.netMonthly]);
@@ -221,6 +237,11 @@ export function App() {
     setTop(next.n);
     arrive(next, to === id);
     if (to !== "home" && id === "home" && !kept("swiped")) setNudge(true);
+    // Asked once, after someone has seen enough to have a view
+    if (next.n === ENOUGH && rate === "later" && !kept("rated")) {
+      setRate("now");
+      setNudge(false);
+    }
   };
 
   // The browser's own Back and Forward, and the phone's back gesture, walk the same path
@@ -239,19 +260,25 @@ export function App() {
     const frame = requestAnimationFrame(() => {
       const shared = decodeProfile(window.location.hash);
       const mine = kept("pay");
-      if (shared ?? mine) setProfile((p) => shared ?? decodeProfile(mine!) ?? p);
+      if (shared ?? mine) load((w) => ({ ...w, profile: shared ?? decodeProfile(mine!) ?? w.profile }));
       // A friend's link is only looked at. It never replaces the pay kept here
       visiting.current = shared && encodeProfile(shared);
       const list = readCosts(kept("costs"));
-      if (list) setTuning((t) => ({ ...t, costs: list }));
+      if (list) load((w) => ({ ...w, choices: { ...w.choices, costs: list } }));
       const plan = readPlan(kept("plan"));
-      if (plan) setTuning((t) => ({ ...t, ...plan }));
+      if (plan) load((w) => ({ ...w, choices: { ...w.choices, ...plan } }));
       setLoaded(true);
-      if (!kept("coached")) setCoach(true);
+      // Someone who follows a link came to see that, and is not asked anything
+      if (!kept("coached") && !shared && !window.location.hash.includes("at=")) setWelcome(true);
       const wanted = new URLSearchParams(window.location.hash.slice(1)).get("at") as StageId | null;
       if (wanted && (wanted === "home" || roomOf(wanted))) setSpot({ ...START, id: wanted });
     });
     return () => cancelAnimationFrame(frame);
+  }, [load]);
+
+  // Keeps a copy of the site itself, so it opens without the internet. Test robots go without
+  useEffect(() => {
+    if (process.env.NODE_ENV === "production" && "serviceWorker" in navigator && !navigator.webdriver) navigator.serviceWorker.register(`${BASE_PATH}/sw.js`).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -306,6 +333,19 @@ export function App() {
     if (made.list !== costs) setCosts(made.list);
     goTo("home", [`flow:${made.id}`]);
   };
+  const takeBack = () => {
+    if (!before) return;
+    if (before.choices.usState !== choices.usState) chooseUsState(before.choices.usState);
+    // The stream being changed may be about to vanish
+    if (open) closeCards();
+    undo();
+  };
+  const start = (goal: Goal) => {
+    keep("coached", "1");
+    setWelcome(false);
+    if (goal === "now") setHintTap(true);
+    else goTo(goal === "ahead" ? "future" : "need");
+  };
   const beside = (step: 1 | -1) => goTo(ids[(index + step + ids.length) % ids.length]);
 
   const look = (name: string) => {
@@ -329,11 +369,11 @@ export function App() {
   };
 
   // Keys and the wheel are read from the window, with the newest handlers
-  const act = useRef({ further, closer, beside, zoomAt, enterTile });
+  const act = useRef({ further, closer, beside, zoomAt, enterTile, takeBack });
   useEffect(() => {
-    act.current = { further, closer, beside, zoomAt, enterTile };
+    act.current = { further, closer, beside, zoomAt, enterTile, takeBack };
   });
-  const busy = !!sheet || !!screen || coach;
+  const busy = !!sheet || !!screen || coach || welcome;
   useEffect(() => {
     if (busy) return;
     const onKey = (e: KeyboardEvent) => {
@@ -342,6 +382,10 @@ export function App() {
       if ((e.key === "k" && (e.metaKey || e.ctrlKey)) || (e.key === "/" && !typing)) {
         e.preventDefault();
         return setScreen("find");
+      }
+      if (e.key === "z" && (e.metaKey || e.ctrlKey) && !e.shiftKey && !typing) {
+        e.preventDefault();
+        return act.current.takeBack();
       }
       if (e.metaKey || e.ctrlKey || e.altKey || typing || el.closest("input")) return;
       if (e.key === "ArrowRight" || e.key === "PageDown") act.current.beside(1);
@@ -399,6 +443,7 @@ export function App() {
   const onPointerDown = (e: React.PointerEvent) => {
     if (own(e) || e.button !== 0) return;
     cancelAnimationFrame(gliding.current);
+    if (hintTap) setHintTap(false);
     if (nudge) {
       setNudge(false);
       keep("swiped", "1");
@@ -501,6 +546,7 @@ export function App() {
         ref={deck}
         className="deck"
         data-home={id === "home"}
+        data-waiting={waiting}
         data-look={!!detail}
         data-near={!!hint || (!!tip && id === "home")}
         data-panel-open={!!open || adding || tour !== null}
@@ -628,7 +674,7 @@ export function App() {
                   <Flag id={f.id} className="!block h-full w-full !rounded-full" />
                 </button>
               ))}
-              {rect && stage.steps && <Steps d={d} moves={stage.moves ?? []} at={stage.steps(rect)} onLook={look} />}
+              {rect && stage.steps && (stage.board ? <Board parts={stage.board} at={stage.steps(rect)} onTune={tune} /> : <Steps d={d} moves={stage.moves ?? []} at={stage.steps(rect)} onLook={look} />)}
             </div>
           )}
         </div>
@@ -687,6 +733,24 @@ export function App() {
           </div>
         )}
         {nudge && id !== "home" && !detail && tour === null && <Nudge text={d.coach.nudge} />}
+        {hintTap && id === "home" && !open && !adding && tour === null && <Nudge still text={d.welcome.tap} />}
+        {rate === "now" && !open && !detail && !adding && !nudge && tour === null && (
+          <div data-hold className="rate-ask">
+            <Rate d={d} onDone={() => setRate("done")} />
+            <button
+              type="button"
+              className="icon absolute right-1 top-1"
+              aria-label={d.ui.close}
+              onClick={() => {
+                keep("rated", "0");
+                setRate("done");
+              }}
+            >
+              <X className="h-5 w-5" strokeWidth={1.75} />
+            </button>
+          </div>
+        )}
+        {welcome && !waiting && <Welcome d={d} onPay={(v) => setProfile((p) => withGross(p, v))} onDone={start} />}
         {coach && (
           <Coach
             d={d}
@@ -706,6 +770,11 @@ export function App() {
               {d.guide.open}
             </button>
             <div className="zoom">
+              {before && (
+                <button type="button" onClick={takeBack} aria-label={d.undo} title={d.undo}>
+                  <Undo2 className="h-5 w-5" strokeWidth={1.75} />
+                </button>
+              )}
               <button type="button" onClick={() => setTour(0)} aria-label={d.guide.see} title={d.guide.see}>
                 <Play className="h-[1.1rem] w-[1.1rem] fill-current" strokeWidth={1.75} />
               </button>
@@ -745,7 +814,9 @@ export function App() {
             <Tab icon={<FileText strokeWidth={1.6} />} text={d.report.tab} onPick={() => setScreen("report")} />
           </nav>
           <button type="button" data-hold className="imprint" onClick={() => setScreen("about")}>
-            {crowd && (
+            {offline ? (
+              <span>{d.offline} · </span>
+            ) : crowd && (
               <>
                 <i aria-hidden /> {d.about.count(formatNumber(crowd.total))}
                 <span aria-hidden>·</span>
@@ -756,6 +827,7 @@ export function App() {
         </footer>
       </main>
 
+      <Suspense fallback={null}>
       {screen === "find" && (
         <Find d={d} ids={ids} here={id} onAbout={() => setScreen("about")} onClose={() => setScreen(null)} onPlace={compare}
           onView={(v) => {
@@ -782,6 +854,15 @@ export function App() {
           }}
         />
       )}
+      {screen === "plans" && (
+        <Plans d={d} profile={profile} choices={choices} onClose={() => setScreen((s) => (s === "plans" ? null : s))}
+          onUse={(p, patch) => {
+            setProfile(p);
+            tune(patch);
+            setScreen("plan");
+          }}
+        />
+      )}
       {screen === "about" && <About d={d} onClose={() => setScreen(null)} />}
       {screen === "plan" && (
         <PlanScreen d={d} profile={profile} salary={salary} costs={costs} own={!!choices.costs} tuning={tuning} today={today} onProfile={setProfile} onCosts={setCosts} onTune={tune}
@@ -789,6 +870,10 @@ export function App() {
             tidy();
             setScreen(null);
             goTo(v);
+          }}
+          onPlans={() => {
+            tidy();
+            setScreen("plans");
           }}
           onClose={() => {
             tidy();
@@ -802,7 +887,8 @@ export function App() {
           <PlaceList d={d} value={rival(tuning)} onPick={compare} />
         </Screen>
       )}
-      <DetailsSheet tab={sheet} onTab={setSheet} profile={profile} salary={salary} onChange={setProfile} onClose={() => setSheet(null)} />
+      {sheet && <DetailsSheet tab={sheet} onTab={setSheet} profile={profile} salary={salary} onChange={setProfile} onClose={() => setSheet(null)} />}
+      </Suspense>
     </>
   );
 }

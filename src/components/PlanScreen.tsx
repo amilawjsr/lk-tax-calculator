@@ -1,16 +1,16 @@
 "use client";
 
 import React, { useState } from "react";
-import { ArrowRight, Banknote, Briefcase, Building2, ChartPie, ChevronDown, Gift, Globe, Landmark, Laptop, PiggyBank, Trash2, TrendingUp, type LucideIcon } from "lucide-react";
+import { ArrowRight, Banknote, Briefcase, Building2, ChartPie, ChevronDown, Columns2, Gift, Globe, Landmark, Laptop, PiggyBank, Trash2, TrendingUp, type LucideIcon } from "lucide-react";
 import { LOAN_START, LOANS, loanCost, MAX_COSTS, pickCost, type Cost, type CostKind } from "@/lib/costs";
 import { formatCompactLKR as short, formatShortPercent as pct } from "@/lib/formatters";
-import { comparePaths, debtFree, FAR, HORIZONS, projectPlan, realOf, RISES, runsOut, savedOf, whereItWent, type Plan, type Rise } from "@/lib/future";
+import { comparePaths, debtFree, FAR, HORIZONS, OUTLOOKS, realOf, RISES, runsOut, savedOf, whereItWent, type Plan, type Rise } from "@/lib/future";
 import type { Dict } from "@/lib/i18n";
 import { grossOf, withGross, type Extras, type Profile } from "@/lib/profile";
 import type { SalaryBreakdown } from "@/lib/tax-engine";
 import { COST_ICONS, CostGrid, LoanSums, PayBar } from "./Costs";
 import { Flag, Screen } from "./Place";
-import { aheadOf, awayNote, costName, lifeCap, livesAhead, planTitle, type StageId, type Tuning } from "./stages";
+import { aheadOf, awayNote, costName, futures, lifeCap, livesAhead, rangeTitle, type StageId, type Tuning } from "./stages";
 import { MoneyInput, Rich, Slider } from "./ui";
 
 type Source = Rise | "bonus";
@@ -61,7 +61,7 @@ function Bars({ rows }: { rows: Array<{ id: string; name: React.ReactNode; value
 }
 
 /** Everything that comes in, goes out and is saved, and where it leads. Each change redraws the years ahead. */
-export function PlanScreen({ d, profile, salary, costs, own, tuning, today, onProfile, onCosts, onTune, onGo, onClose }: {
+export function PlanScreen({ d, profile, salary, costs, own, tuning, today, onProfile, onCosts, onTune, onGo, onPlans, onClose }: {
   d: Dict;
   profile: Profile;
   salary: SalaryBreakdown;
@@ -73,6 +73,7 @@ export function PlanScreen({ d, profile, salary, costs, own, tuning, today, onPr
   onCosts: (list: Cost[] | null) => void;
   onTune: (patch: Partial<Tuning>) => void;
   onGo: (id: StageId) => void;
+  onPlans: () => void;
   onClose: () => void;
 }) {
   const w = d.plan;
@@ -91,7 +92,8 @@ export function PlanScreen({ d, profile, salary, costs, own, tuning, today, onPr
   const change = (id: string, patch: Partial<Cost>) => onCosts(costs.map((k) => (k.id === id ? { ...k, guess: undefined, ...patch } : k)));
 
   const ahead = aheadOf(tuning);
-  const list = projectPlan(profile, costs, plan, ahead);
+  const all = futures(profile, costs, tuning);
+  const list = all.mid;
   const top = Math.max(...list.map((y) => (Math.max(0, y.cash) + y.pot) / y.prices), 1);
   const calendar = (k: number) => (today ? String(today.getFullYear() + k) : `+${k}`);
   const clear = debtFree(costs);
@@ -117,7 +119,7 @@ export function PlanScreen({ d, profile, salary, costs, own, tuning, today, onPr
         <div className="plan-top">
         <div className="plan-ahead">
           <p className="text-2xl font-light leading-tight [&_b]:font-semibold" aria-live="polite">
-            <Rich text={planTitle(list, plan.years, today, d)} />
+            <Rich text={rangeTitle(all, plan.years, today, d)} />
           </p>
           <div aria-hidden className="plan-chart">
             {list.map((y) => (
@@ -150,6 +152,16 @@ export function PlanScreen({ d, profile, salary, costs, own, tuning, today, onPr
               </li>
             ))}
           </ul>
+          <div className="mt-4">
+            <h3 className="mb-2 text-soft">{d.range.row}</h3>
+            <Bars rows={OUTLOOKS.map((o) => {
+              const v = realOf(all[o][plan.years]).all;
+              return { id: o, name: d.range[o], value: v, show: short(Math.round(v)), colour: o === "bad" ? "var(--tax)" : o === "good" ? "var(--keep)" : "var(--ink)", strong: o === "mid" };
+            })} />
+          </div>
+          <button type="button" className="ghost-pill mt-4" onClick={onPlans}>
+            <Columns2 aria-hidden className="h-5 w-5" strokeWidth={1.75} /> {d.plans.open}
+          </button>
           <p className="mt-2 text-[0.95rem] text-soft">
             {w.note} {clear !== null && w.clear(calendar(clear))}
           </p>

@@ -8,7 +8,13 @@ It opens on a **river of your money**. A month of pay comes in at the top. Tax, 
 
 Tap a stream to change it. The river answers at once. **Add expenses** opens a board of pictures: leasing, vehicle, housing and personal loans, cards, rent, food, fuel and more, as many as needed. A loan can be worked out from what is still owed, the rate and the time left, with a fixed rate that turns into a floating one. Until they are changed the costs are examples, and the page says so.
 
+The first visit asks two things: what you earn, and what you came to see. Both can be skipped. The **undo** arrow, or Ctrl+Z, takes back any change made in the visit.
+
 **My plan** puts every income, saving, loan and cost on one page and carries them 5, 10, 15 and 20 years forward, after tax, interest and rising prices. It then compares the same life in a job, on a contract, with foreign clients, and in other countries (`src/lib/future.ts`).
+
+**Three futures.** Nobody knows the next ten years, so the plan shows a range. "Badly" is raises 3 points lower, prices 3 points higher and EPF 1 point lower. "Well" is raises 2 points higher, prices 2 points lower and EPF 1 point higher. These gaps are our own choice, not a forecast.
+
+**Two plans.** Any set of numbers can be saved as a plan, two at a time, and put next to the numbers in use (`src/lib/saved.ts`). They stay on the device.
 
 What the plan assumes: Budget 2027 becomes law next year, tax steps stay where they are, EPF earns 9%, money short in a year is owed without interest, and homes and vehicles are not counted.
 
@@ -62,22 +68,32 @@ Pay, costs and the plan are kept on the device and never sent anywhere.
 | Your pay | Payday, bigger salaries, raises, job or contract, which way of working, all your income |
 | Income tax | Tax bands, your year in days, Budget 2027 |
 | My future | The six pages above |
-| Savings | Retirement (assumes 9% a year from a zero balance. EPF paid 10.75% for 2025), EPF against prices |
+| Savings | Leaving a job and gratuity, retirement (assumes 9% a year from a zero balance. EPF paid 10.75% for 2025), EPF against prices |
 | Spending | Living costs, tax on shopping, buying from abroad, all your taxes |
 | Hidden truths | What reaches you of the next 100 your company spends, your pay under every tax law since 2018, tax that grows with no new law, one pay or two, days of work behind a purchase |
-| Other countries | Side by side, tax by country, world map, world ranking, groups, country by country, price history |
+| Other countries | Tax if you work abroad, side by side, tax by country, world map, world ranking, groups, country by country, price history |
 | The tax system | Is it a good deal, where tax comes from |
-| What to do | Best steps by yearly value, tax dates |
+| What to do | Best steps by yearly value, do I file a return, tax dates |
 
 ## Privacy and visitors
 
 Nobody's data is stored. Pay, costs, the plan, language and colours stay in the browser, and **About and privacy** has a button that erases them. There are no accounts, cookies, ads or trackers. The page carries a security policy (`src/lib/policy.ts`), so the browser blocks any address that is not on its short list.
 
-Visitors are counted by [Abacus](https://github.com/JasonLovesDoggo/abacus), a free public counter. Each browser adds one, once, and sends nothing else. The count began with version 1.0.0. If the service is down, the number is not shown and everything else works. A number nobody touches for six months is deleted by the service. To use another counter, change `src/lib/visitors.ts`.
+Visitors are counted by [Abacus](https://github.com/JasonLovesDoggo/abacus), a free public counter. Each browser adds one, once, and sends nothing else. The count began with version 1.0.0. If the service is down, the number is not shown and everything else works. A number nobody touches for six months is deleted by the service. After a few pages the site asks once whether it was useful. The answer adds one to a public tally of the same service, with nothing about who gave it. Read a tally at `https://abacus.jasoncameron.dev/get/lk-tax-calculator/useful-yes`, or `useful-no`, `useful-wrong`, `useful-hard`, `useful-missing` and `useful-broken`. A tally that has had no answer yet does not exist.
+
+For written messages without a GitHub account, make a form that does not ask for an email and put its link in `FEEDBACK_LINK` in `src/lib/support.ts`.
+
+To use another counter, change `src/lib/visitors.ts`.
 
 ## Hosting
 
 Every push to `main`, and a run once a day for fresh figures, publishes to GitHub Pages.
+
+**When something needs you.** The daily run opens one GitHub issue, "LK Tax needs a look", if a data source fails, if the tax rules were last checked over 45 days ago, or if a rule ends within 14 days. It closes by itself.
+
+**Without the internet.** The build writes `sw.js`, which keeps a copy of the site in the browser. It holds only the site's own files.
+
+**Size.** `scripts/after-build.mjs` stops a build whose first page grows past its limit. Screens and languages load when they are first opened.
 
 ### Moving to your own domain
 
@@ -115,6 +131,9 @@ Put a PayPal.me address or a PayPal donation link in `src/lib/support.ts`. A don
 | Dividends | 15% final |
 | Capital gains | 15% from 3 June 2026 (Act No. 11 of 2026), 10% before |
 | Solar relief | Up to LKR 600,000 a year |
+| Gratuity | Half a month of basic pay and fixed allowances for each full year, from five years, where the employer has 15 or more workers. Tax: first 10 million free, next 10 million 6%, the rest 12% |
+| Who files a return | Anyone with income the company did not tax. Someone whose only income is one salary taxed by the company need not, unless Inland Revenue asks |
+| Working abroad | Not a tax resident here during a contract of at least a year with an unrelated foreign employer (Act No. 11 of 2026). Work online from here for a foreign client is taxed here, never above 15% |
 | Approved charities | The lower of LKR 75,000 and one third of taxable income |
 
 ### Hidden truths
@@ -131,7 +150,7 @@ Put a PayPal.me address or a PayPal donation link in `src/lib/support.ts`. A don
 | Item | Rule or source |
 | --- | --- |
 | VAT | 18%, already inside prices. Each cost says if none, some or all of it carries VAT. "Some" counts as half. The starting levels are a guide and can be changed |
-| Goods from abroad | Sri Lanka Customs, National Imports Tariff Guide 2026, updated 3 November 2026. The extra 50% on vehicle duty stops after 31 December 2026, as Gazette 2501/88 says. Update `SURCHARGE_ENDS` in `src/lib/spending.ts` if it is extended. New goods at the general rate, with duty, cess, port levy, excise, VAT and SSCL in the guide's own order |
+| Goods from abroad | Sri Lanka Customs, National Imports Tariff Guide 2026, updated 3 November 2026. The extra 50% on vehicle duty stops after 31 December 2026, as Gazette 2501/88 says. Update `carSurcharge` in `src/lib/rules.ts` if it is extended. New goods at the general rate, with duty, cess, port levy, excise, VAT and SSCL in the guide's own order |
 | Where tax comes from | Ministry of Finance figures as a share of the economy in 2025 (provisional), against 7.3 in 2022. The report does not split 1.4 of the 15.4 |
 | VAT, health, school and import duty in other countries | `src/data/state.json`: PwC Worldwide Tax Summaries for VAT (139 countries), World Bank for the rest, each at its latest year. US import duty is left out because it has changed too much since |
 | Is it a good deal | What a country takes from your pay against what its government spends on health and schools |
@@ -187,15 +206,18 @@ Groups are parts of the world, or peers of Sri Lanka: similar income (0.75 to 1.
 
 ## Code
 
-- `src/lib/tax-regimes.ts` holds every rate. Change the law here.
+- `src/lib/rules.ts` holds every Sri Lankan rule with its first and last day and its source. **Change the law here**, by adding a line under the old one. **About** in the app lists them all.
+- `src/lib/tax-regimes.ts` turns those rules into tax tables.
+- `src/lib/leaving.ts`, `filing.ts` and `border.ts` are gratuity, who files, and tax when working abroad.
 - `src/lib/tax-engine.ts` is the monthly salary engine.
 - `src/lib/profile.ts` covers the full year, planning and projections.
 - `src/lib/world/` holds the other countries' taxes (`taxes.ts`), the groups (`groups.ts`) and the comparisons. Names and regions are in `src/data/places.json`, the land on the globe in `src/data/globe.json`.
 - `src/lib/spending.ts` holds VAT, import taxes and where the state's money comes from.
 - `src/lib/moves.ts` ranks the actions.
-- `src/components/stages.ts` picks the words and picture for each view, and `ROOMS` groups them.
+- `src/components/views/` picks the words and picture for each view, one file per subject. `ROOMS` in `shared.ts` groups them.
+- `src/components/undo.ts` holds the pay and choices, and the way back.
 - `src/lib/i18n/` holds every word. `en.ts` sets the shape, so a line missing from `si.ts` or `ta.ts` fails the build.
-- `src/components/stage/` is the dot canvas and the layouts it moves between.
+- `src/components/stage/` is the dot canvas, and `scenes/` the layouts it moves between.
 - `src/components/Logo.tsx` and `src/app/icon.svg` are the logo: a coin cut by the tax steps. The app icons in `src/app` and `public` and the link preview use the same drawing.
 - `src/app/globals.css` and `THEMES` in `src/components/hooks.ts` hold the twelve colour themes.
 
@@ -206,6 +228,14 @@ npm install
 npm test
 npm run dev
 ```
+
+## Talking to users
+
+`docs/user-talks.md` is a short script for five talks.
+
+## Licence
+
+[MIT](LICENSE). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## Disclaimer
 Built for estimation and career planning. Always verify official payroll filings with the Inland Revenue Department (IRD) of Sri Lanka or a qualified tax advisor.

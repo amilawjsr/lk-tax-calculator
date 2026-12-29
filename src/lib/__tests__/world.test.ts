@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_PROFILE, salaryOf, withGross } from "@/lib/profile";
-import { DICTS } from "@/lib/i18n";
+import { DICTS } from "@/lib/i18n/all";
 import map from "@/data/globe.json";
 import {
   against, askFor, atTheBank, COUNTRIES, country, incomeOf, known, measure, median, members, outcome, PEER_IDS, pricesAhead, pricesNow, REGION_IDS, TAXED,
